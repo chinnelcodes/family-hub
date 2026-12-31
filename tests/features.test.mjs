@@ -373,15 +373,17 @@ test("chores import from the Chores tab: pick a file, see a summary", async () =
 });
 
 test("starter chore set: a parent can remove, add and change chores, and the list is kept", async () => {
-  const { page, ctx } = await hub("phone");
+  const { page, ctx } = await hub("phone", { touch: true });
   await kids(page);
   await page.evaluate(() => choreStarterModal());
   await page.waitForSelector("#cs_rows .cst");   // the list is drawn just after the window opens
   const names = () => page.evaluate(() => [...document.querySelectorAll("#cs_rows .cst")].map((c) => c.closest("label").querySelector("span").firstChild.textContent));
   const before = await names();
   assert.ok(before.includes("Feed the pet"));
-  // remove one
-  await page.locator("#cs_rows button[aria-label='Remove Feed the pet from the starter set']").click();
+  // remove one: on a phone there's no ✕, you swipe the row left and tap Delete
+  assert.equal(await page.locator("#cs_rows button[aria-label='Remove Feed the pet from the starter set']").isVisible(), false, "no ✕ on phones");
+  await swipeRow(page, "Feed the pet", -120);
+  await page.locator("#cs_rows button[aria-label='Delete Feed the pet']").click();
   assert.ok(!(await names()).includes("Feed the pet"));
   // add one
   await page.fill("#cs_new", "Practice Piano");
@@ -417,8 +419,109 @@ test("starter chore set: a parent can remove, add and change chores, and the lis
   await ctx.close();
 });
 
-test("starter chore set: the edited list syncs to the family (not kept to one device)", async () => {
-  assert.doesNotMatch(HTML.match(/var DEVICE_LOCAL=\[[^\]]*\]/)[0], /choreStarters/);
+async function swipeRow(page, name, dx) {
+  await page.evaluate(({ name, dx }) => {
+    const row = [...document.querySelectorAll("#cs_rows .swfg")].find((r) => r.textContent.includes(name));
+    const r = row.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const t = (cx) => new Touch({ identifier: 1, target: row, clientX: cx, clientY: y });
+    row.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [t(x)], changedTouches: [t(x)] }));
+    for (let k = 1; k <= 5; k++) row.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [t(x + dx * k / 5)], changedTouches: [t(x + dx * k / 5)] }));
+    row.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [], changedTouches: [t(x + dx)] }));
+  }, { name, dx });
+  await page.waitForTimeout(250);
+}
+
+test("starter chore set on a phone: a short swipe snaps back; a swipe left shows Delete; edit mode has Delete too", async () => {
+  const { page, ctx } = await hub("phone", { touch: true });
+  await kids(page);
+  await page.evaluate(() => choreStarterModal());
+  await page.waitForSelector("#cs_rows .cst");
+  const has = (n) => page.evaluate((n) => choreStarters(false).some((x) => x[0] === n), n);
+  const del = (n) => page.locator(`#cs_rows button[aria-label='Delete ${n}']`);
+  await swipeRow(page, "Set the table", -20);
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll("#cs_rows .swfg")].find((r) => r.textContent.includes("Set the table")).style.transform), "", "a small drag snaps back");
+  await swipeRow(page, "Set the table", -120);
+  assert.equal(await page.evaluate(() => { const d = [...document.querySelectorAll("#cs_rows .swdel")].find((b) => b.getAttribute("aria-label") === "Delete Set the table"), r = d.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === d; }), true, "the Delete button is uncovered and tappable");
+  await del("Set the table").click();
+  assert.equal(await has("Set the table"), false);
+  // edit mode: Delete this chore
+  await page.locator("#cs_rows button[aria-label='Change Pack school bag']").click();
+  assert.equal(await page.locator("#cs_del").isVisible(), true);
+  await page.click("#cs_del");
+  assert.equal(await has("Pack school bag"), false);
+  assert.equal(await page.locator("#cs_del").isVisible(), false, "edit mode closes after deleting");
+  assert.equal(await page.locator("#cs_add").innerText(), "Add");
+  // Cancel leaves edit mode without changing anything
+  await page.locator("#cs_rows button[aria-label='Change Make bed']").click();
+  await page.click("#cs_cancel");
+  assert.equal(await has("Make bed"), true);
+  assert.equal(await page.inputValue("#cs_new"), "");
+  await ctx.close();
+});
+
+test("starter chore set on a tablet: the ✕ deletes, and swiping works too", async () => {
+  const { page, ctx } = await hub("tabletLandscape", { touch: true });
+  await kids(page);
+  await page.evaluate(() => choreStarterModal());
+  await page.waitForSelector("#cs_rows .cst");
+  const has = (n) => page.evaluate((n) => choreStarters(false).some((x) => x[0] === n), n);
+  await page.locator("#cs_rows button[aria-label='Remove Feed the pet from the starter set']").click();
+  assert.equal(await has("Feed the pet"), false);
+  await swipeRow(page, "Make bed", -120);
+  await page.locator("#cs_rows button[aria-label='Delete Make bed']").click();
+  assert.equal(await has("Make bed"), false);
+  await ctx.close();
+});
+
+test("chore stars: 1 by default, earned per completion whatever the frequency", async () => {
+  const { page, ctx } = await hub("phone");
+  await kids(page);
+  const r = await page.evaluate(() => {
+    const starters = choreStarters(false).concat(choreStarters(true)).map((x) => x[2]);
+    choreModal(); const def = document.getElementById("c_stars").value; closeModal();
+    const imp = importChoresText(JSON.stringify({ chores: [{ title: "X", who: ["Ava"] }] }));
+    const impStars = state.chores.find((c) => c.title === "X").stars;
+    // Ava: daily chore done 3 days, certain-days chore done twice, weekly chore done once; Ben claims an open chore twice
+    const D = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return fmtDate(d); };
+    state.chores = [
+      { id: "a", title: "Daily", personId: "p_ava", stars: 1, days: [0, 1, 2, 3, 4, 5, 6], freq: "daily", done: { [D(0)]: true, [D(1)]: true, [D(2)]: true }, doneBy: {} },
+      { id: "b", title: "Mon Thu", personId: "p_ava", stars: 1, days: [1, 4], freq: "days", done: { [D(3)]: true, [D(6)]: true }, doneBy: {} },
+      { id: "c", title: "Weekly", personId: "p_ava", stars: 1, days: [0, 1, 2, 3, 4, 5, 6], freq: "weekly", done: { [D(0)]: true }, doneBy: {} },
+      { id: "d", title: "Open", personId: "open", stars: 1, days: [0, 1, 2, 3, 4, 5, 6], freq: "daily", done: {}, doneBy: { [D(0)]: "p_ben", [D(1)]: "p_ben" } },
+    ];
+    return { starters, def, impStars, ava: starBalance("p_ava"), ben: starBalance("p_ben") };
+  });
+  assert.ok(r.starters.every((n) => n === 1), "every starter chore is worth 1 star");
+  assert.equal(r.def, "1", "a new chore starts at 1 star");
+  assert.equal(r.impStars, 1, "imported chores without stars get 1");
+  assert.equal(r.ava, 6, "3 daily + 2 certain-days + 1 weekly completions = 6 stars");
+  assert.equal(r.ben, 2, "each up-for-grabs completion earns its stars");
+  await ctx.close();
+});
+
+test("starter chore set: one parent's edits show up on the other parent's device", async () => {
+  assert.doesNotMatch(HTML.match(/var DEVICE_LOCAL=\[[^\]]*\]/)[0], /choreStarters/, "the starter sets must not be kept to one device");
+  const sc = H.fakeScript();   // the family's Google Script, shared by both devices
+  const join = (url) => { localStorage.setItem("familyHub.joined", url); };
+  const a = await H.openHub("phone", { script: sc, before: `(${join})("${H.SCRIPT_URL}")` });
+  const b = await H.openHub("tabletLandscape", { script: sc, before: `(${join})("${H.SCRIPT_URL}")` });
+  for (const d of [a, b]) await d.page.evaluate((url) => { state.settings.sync = { gasUrl: url, passphrase: "family pw" }; persistLocalOnly(); }, H.SCRIPT_URL);
+  // parent A edits both starter sets a little later
+  await a.page.clock.setFixedTime(new Date(new Date(H.NOW).getTime() + 3600e3));
+  await a.page.evaluate(() => {
+    const l = choreStarters(false).filter((x) => x[0] !== "Feed the pet"); l.push(["Practice Piano", [1, 2, 3, 4, 5], 1]); saveChoreStarters(false, l);
+    saveChoreStarters(true, [["Rake leaves", [6], 1]]);
+  });
+  await a.page.waitForTimeout(2500);   // pushes 1.5 s after a change
+  assert.ok(sc.record, "device A should have uploaded the change");
+  // parent B's device picks it up at its next sync
+  await b.page.evaluate(() => cloudPull(false, false));
+  await b.page.waitForFunction(() => Array.isArray(state.settings.choreStarters), null, { timeout: 5000 });
+  const got = await b.page.evaluate(() => ({ main: choreStarters(false).map((x) => x[0]), open: choreStarters(true).map((x) => x[0]) }));
+  assert.ok(got.main.includes("Practice Piano"));
+  assert.ok(!got.main.includes("Feed the pet"));
+  assert.deepEqual(got.open, ["Rake leaves"]);
+  await a.ctx.close(); await b.ctx.close();
 });
 
 // ---------------- Parent PIN and new devices ----------------

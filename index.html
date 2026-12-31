@@ -270,6 +270,12 @@
     .rtagrow{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;touch-action:pan-x;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:-6px -16px 4px!important;padding:6px 16px}
     .rtagrow::-webkit-scrollbar{display:none}
     .rtagrow .chipbtn{flex:0 0 auto;white-space:nowrap;min-height:38px;padding:8px 14px}}
+  /* starter set rows: swipe left to delete (phones and tablets); tablets also keep the ✕ */
+  .swrow{position:relative;overflow:hidden;border-radius:10px}
+  .swrow .swdel{position:absolute;top:0;bottom:0;right:0;width:88px;background:var(--bad);color:#fff;font-weight:700;border-radius:10px}
+  .swrow .swfg{position:relative;z-index:1;display:flex;align-items:center;gap:10px;padding:6px 0;background:var(--panel);transition:transform .18s ease-out;touch-action:pan-y}
+  .swrow .swfg.dragging{transition:none}
+  @media (max-width:760px){.swrow .rmx{display:none}.swrow .swfg{padding-right:4px}}
   .rview ol{margin:6px 0 0;padding-left:22px}.rview ol li{margin:0 0 8px;line-height:1.45}
   .rview ul{margin:6px 0 0;padding-left:20px}.rview ul li{margin:0 0 4px}
   .rview.cook ol li,.rview.cook ul li{cursor:pointer;font-size:1.05rem}
@@ -1472,8 +1478,8 @@ function renderChores(){
   });
   v.appendChild(ocard);
 }
-var CHORE_STARTERS=[["Make bed",[0,1,2,3,4,5,6],1],["Brush teeth morning & night",[0,1,2,3,4,5,6],1],["Set the table",[0,1,2,3,4,5,6],1],["Clear dishes after dinner",[0,1,2,3,4,5,6],1],["Homework / reading",[1,2,3,4,5],2],["Pack school bag",[0,1,2,3,4],1],["Feed the pet",[0,1,2,3,4,5,6],1],["Take out trash",[1,4],2],["Put away laundry",[2,5],2],["Tidy bedroom",[6],3],["Help with yard work",[6],3]];
-var CHORE_STARTERS_OPEN=[["Unload the dishwasher",[0,1,2,3,4,5,6],1],["Take out trash",[1,4],2],["Vacuum the living room",[3,6],2],["Fold laundry",[2,5],2],["Wipe the bathroom sink",[3],2],["Help with yard work",[6],3],["Wash the car",[6],3]];
+var CHORE_STARTERS=[["Make bed",[0,1,2,3,4,5,6],1],["Brush teeth morning & night",[0,1,2,3,4,5,6],1],["Set the table",[0,1,2,3,4,5,6],1],["Clear dishes after dinner",[0,1,2,3,4,5,6],1],["Homework / reading",[1,2,3,4,5],1],["Pack school bag",[0,1,2,3,4],1],["Feed the pet",[0,1,2,3,4,5,6],1],["Take out trash",[1,4],1],["Put away laundry",[2,5],1],["Tidy bedroom",[6],1],["Help with yard work",[6],1]];
+var CHORE_STARTERS_OPEN=[["Unload the dishwasher",[0,1,2,3,4,5,6],1],["Take out trash",[1,4],1],["Vacuum the living room",[3,6],1],["Fold laundry",[2,5],1],["Wipe the bathroom sink",[3],1],["Help with yard work",[6],1],["Wash the car",[6],1]];
 /* the starter lists can be edited by a parent; the edited lists sync to the family's devices */
 function choreStarters(openOnly){
   var k=openOnly?"choreStartersOpen":"choreStarters",l=state.settings[k];
@@ -1485,7 +1491,7 @@ function choreStarterModal(openOnly){
   function dl(d){return d.length===7?"Every day":d.join(",")==="1,2,3,4,5"?"Weekdays":d.join(",")==="0,6"?"Weekends":d.map(function(i){return DOW[i];}).join(" ");}
   var ppl=state.people.map(function(p){return '<label style="display:flex;align-items:center;gap:10px;padding:6px 0"><input type="checkbox" class="csp" value="'+p.id+'"'+(isParent(p)?'':' checked')+'><span class="dot" style="background:'+p.color+'"></span><span>'+esc(p.name)+'</span></label>';}).join("")+'<label style="display:flex;align-items:center;gap:10px;padding:6px 0"><input type="checkbox" class="csp" value="open"><span class="dot" style="background:#8892b8"></span><span>Up for grabs</span></label>';
   var intro=openOnly?'<div class="hint">Up-for-grabs chores any kid can claim. They come back every week, starting fresh each Sunday. You can edit days and stars afterward.</div><label class="fld">Chores</label>':'<div class="hint">These come back every week, starting fresh each Sunday. Tick what you want, then who gets them. You can edit days and stars afterward.</div><label class="fld">Give to</label>'+ppl+'<label class="fld">Chores</label>';
-  var editor='<div id="cs_rows"></div>'+
+  var editor='<div class="mini" style="margin:-2px 0 6px">Swipe left on a chore to delete it, or tap \u270e to change it.</div><div id="cs_rows"></div>'+
     '<div style="background:var(--panel2);border-radius:12px;padding:10px 12px;margin-top:10px">'+
       '<b style="font-size:.9rem" id="cs_formtitle">Add to this starter set</b>'+
       '<input class="in" id="cs_new" placeholder="Chore name" style="margin-top:8px">'+
@@ -1494,6 +1500,7 @@ function choreStarterModal(openOnly){
         '<input class="in" id="cs_stars" type="number" min="0" value="1" title="Stars" style="width:70px;flex:0 0 auto">'+
         '<button type="button" class="btn sm primary" id="cs_add" style="flex:0 0 auto">Add</button>'+
       '</div>'+
+      '<div class="row" id="cs_editbtns" style="gap:8px;margin-top:8px;display:none"><button type="button" class="btn sm bad" id="cs_del">Delete this chore</button><button type="button" class="btn sm" id="cs_cancel">Cancel</button></div>'+
     '</div>'+
     '<button type="button" class="btn sm" id="cs_reset" style="margin-top:10px;font-size:.8rem">Reset to the original list</button>';
   openModal(openOnly?"Starter up-for-grabs set":"Starter chore set",intro+editor,function(){
@@ -1509,21 +1516,44 @@ function choreStarterModal(openOnly){
       var box=document.getElementById("cs_rows");if(!box)return;
       box.innerHTML=LIST.length?"":'<div class="mini">The starter set is empty. Add chores below.</div>';
       LIST.forEach(function(s,i){
-        var row=el("div");row.style.cssText="display:flex;align-items:center;gap:10px;padding:6px 0";
+        var wrap=el("div","swrow"),row=el("div","swfg");
         row.innerHTML='<label style="display:flex;align-items:center;gap:10px;flex:1;min-width:0"><input type="checkbox" class="cst" data-i="'+i+'"'+(unticked[s[0]]?'':' checked')+'><span style="flex:1;min-width:0">'+esc(s[0])+'<span class="mini" style="display:block">'+esc(dl(s[1]))+'</span></span><span class="pill" style="background:var(--warn);color:#2a1e00;flex:0 0 auto">+'+s[2]+'⭐</span></label>';
-        var rm=el("button","iconbtn","✕");rm.type="button";rm.title="Remove from the starter set";rm.setAttribute("aria-label","Remove "+s[0]+" from the starter set");rm.style.cssText="width:32px;height:32px;font-size:.85rem;flex:0 0 auto";
-        rm.onclick=function(){LIST.splice(i,1);if(editing===i)stopEdit();else if(editing>i)editing--;saveChoreStarters(openOnly,LIST);draw();};
+        var rm=el("button","iconbtn rmx","✕");rm.type="button";rm.title="Remove from the starter set";rm.setAttribute("aria-label","Remove "+s[0]+" from the starter set");rm.style.cssText="width:32px;height:32px;font-size:.85rem;flex:0 0 auto";
+        rm.onclick=function(){removeAt(i);};
+        var sd=el("button","swdel","Delete");sd.type="button";sd.setAttribute("aria-label","Delete "+s[0]);sd.onclick=function(){removeAt(i);};
         var ed=el("button","iconbtn","✎");ed.type="button";ed.title="Change this chore";ed.setAttribute("aria-label","Change "+s[0]);ed.style.cssText="width:32px;height:32px;font-size:.85rem;flex:0 0 auto";
         ed.onclick=function(){editing=i;nm.value=s[0];var o=document.getElementById("cs_often"),v=s[1].join(",");
           if(![].some.call(o.options,function(x){return x.value===v;})){var op=document.createElement("option");op.value=v;op.textContent=dl(s[1]);o.appendChild(op);}
-          o.value=v;document.getElementById("cs_stars").value=s[2];add.textContent="Save";document.getElementById("cs_formtitle").textContent="Change \u201c"+s[0]+"\u201d";try{nm.scrollIntoView({block:"center",behavior:"smooth"});}catch(e){}nm.focus();};
+          o.value=v;document.getElementById("cs_stars").value=s[2];add.textContent="Save";document.getElementById("cs_formtitle").textContent="Change \u201c"+s[0]+"\u201d";
+          document.getElementById("cs_editbtns").style.display="flex";draw();try{nm.scrollIntoView({block:"center",behavior:"smooth"});}catch(e){}nm.focus();};
         row.querySelector(".cst").onchange=function(e){if(e.target.checked)delete unticked[s[0]];else unticked[s[0]]=1;};
-        if(editing===i)row.style.background="color-mix(in srgb,var(--accent) 12%,transparent)",row.style.borderRadius="10px";
-        row.appendChild(ed);row.appendChild(rm);box.appendChild(row);
+        if(editing===i)row.style.background="color-mix(in srgb,var(--accent) 12%,var(--panel))";
+        row.appendChild(ed);row.appendChild(rm);
+        swipeToDelete(row);
+        wrap.appendChild(sd);wrap.appendChild(row);box.appendChild(wrap);
       });
     }
+    function removeAt(i){LIST.splice(i,1);if(editing===i)stopEdit();else if(editing>i)editing--;saveChoreStarters(openOnly,LIST);draw();}
+    // drag a row left to show its Delete button (one row open at a time)
+    function swipeToDelete(row){
+      var sx=0,sy=0,dx=0,on=false,horiz=null,open=false;
+      function set(x){row.style.transform=x?"translateX("+x+"px)":"";}
+      function close(){open=false;set(0);}
+      row._close=close;
+      row.addEventListener("touchstart",function(e){if(e.touches.length!==1)return;
+        document.querySelectorAll("#cs_rows .swfg").forEach(function(r){if(r!==row&&r._close)r._close();});
+        sx=e.touches[0].clientX;sy=e.touches[0].clientY;dx=open?-88:0;on=true;horiz=null;},{passive:true});
+      row.addEventListener("touchmove",function(e){if(!on)return;var mx=e.touches[0].clientX-sx,my=e.touches[0].clientY-sy;
+        if(horiz===null&&(Math.abs(mx)>8||Math.abs(my)>8))horiz=Math.abs(mx)>Math.abs(my);
+        if(!horiz)return;row.classList.add("dragging");dx=Math.max(-110,Math.min(0,mx+(open?-88:0)));set(dx);},{passive:true});
+      function end(){if(!on)return;on=false;row.classList.remove("dragging");if(!horiz){if(open)close();return;}
+        if(dx<-44){open=true;set(-88);}else close();}
+      row.addEventListener("touchend",end,{passive:true});row.addEventListener("touchcancel",end,{passive:true});
+      // a tap on an open row closes it instead of ticking the box
+      row.addEventListener("click",function(e){if(open&&!horiz){e.preventDefault();close();}},true);
+    }
     var add=document.getElementById("cs_add"),nm=document.getElementById("cs_new");
-    function stopEdit(){editing=-1;if(add)add.textContent="Add";var ft=document.getElementById("cs_formtitle");if(ft)ft.textContent="Add to this starter set";if(nm)nm.value="";var st=document.getElementById("cs_stars");if(st)st.value=1;}
+    function stopEdit(){editing=-1;var eb=document.getElementById("cs_editbtns");if(eb)eb.style.display="none";if(add)add.textContent="Add";var ft=document.getElementById("cs_formtitle");if(ft)ft.textContent="Add to this starter set";if(nm)nm.value="";var st=document.getElementById("cs_stars");if(st)st.value=1;}
     draw();
     function addIt(){var t=nm.value.trim();if(!t)return;
       var item=[t,document.getElementById("cs_often").value.split(",").map(Number),Math.max(0,+document.getElementById("cs_stars").value||0)];
@@ -1532,6 +1562,8 @@ function choreStarterModal(openOnly){
       else{if(dup>=0){nm.value="";return;}LIST.push(item);}
       saveChoreStarters(openOnly,LIST);stopEdit();draw();}
     if(add)add.onclick=addIt;
+    var cdel=document.getElementById("cs_del");if(cdel)cdel.onclick=function(){if(editing>=0)removeAt(editing);};
+    var ccan=document.getElementById("cs_cancel");if(ccan)ccan.onclick=function(){stopEdit();draw();};
     if(nm)nm.onkeydown=function(e){if(e.key==="Enter"){e.preventDefault();addIt();}};
     var rs=document.getElementById("cs_reset");if(rs)rs.onclick=function(){delete state.settings[openOnly?"choreStartersOpen":"choreStarters"];save();LIST=choreStarters(openOnly);draw();};
   },0);
@@ -1603,7 +1635,7 @@ function choreModal(c){
   openModal((isEdit?"Edit":"New")+" Chore",
     '<label class="fld">Chore</label><input class="in" id="c_title" value="'+esc(c.title||"")+'">'+
     '<label class="fld">Who</label><select class="in" id="c_who">'+opts+'</select>'+
-    '<label class="fld">Stars</label><input class="in" type="number" min="0" id="c_stars" value="'+(c.stars!=null?c.stars:1)+'">'+
+    '<label class="fld">Stars each time it\u2019s done</label><input class="in" type="number" min="0" id="c_stars" value="'+(c.stars!=null?c.stars:1)+'">'+
     '<label class="fld">How often</label><div class="seg" id="c_freq"><button type="button" data-f="daily">Every day</button><button type="button" data-f="weekly">Once a week</button><button type="button" data-f="days">Certain days</button></div>'+
     '<div class="hint" id="c_fhint" style="margin-top:8px"></div>'+
     '<div id="c_dayswrap"><label class="fld">Days</label><div class="row" id="c_days">'+dayBtns+'</div></div>',
