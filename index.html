@@ -257,7 +257,10 @@
   .chipbtn{padding:6px 12px;border-radius:999px;background:var(--panel2);color:var(--dim);font-weight:600;font-size:.85rem}
   .chipbtn.active{background:var(--accent);color:#07122b}
   .recipe-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
-  .rcard{cursor:pointer;min-width:0}
+  .rcard{cursor:pointer;min-width:0;overflow:hidden}
+  .rcard .rthumb{display:block;width:calc(100% + 24px);margin:-12px -12px 10px;height:130px;object-fit:cover;background:var(--panel)}
+  .rview .rphoto{display:block;width:100%;max-height:240px;object-fit:cover;border-radius:12px;margin:4px 0 6px;background:var(--panel2)}
+  .rview .rsrc{display:inline-block;margin-top:4px;color:var(--accent);word-break:break-all}
   .rcard .rmeta{font-size:.78rem;color:var(--dim);margin-top:6px}
   .rcard .rnote{font-size:.8rem;color:var(--dim);margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   @media (max-width:500px){.recipe-cards{grid-template-columns:1fr}}
@@ -1690,11 +1693,12 @@ function renderMeals(){
       var tagsHtml=(r.tags||[]).map(function(t){return '<span class="rtag">'+esc(t)+'</span>';}).join("");
       var ni=recipeLines(r.ingredients).length,ns=recipeLines(r.steps).length;
       var meta=[ni?ni+" ingredient"+(ni>1?"s":""):"",ns?ns+" step"+(ns>1?"s":""):""].filter(Boolean).join(" · ");
-      c.innerHTML='<div class="flex-between" style="margin-bottom:4px"><div style="font-weight:600">'+esc(r.name)+'</div><span class="x" title="Edit">✎</span></div>'+
+      c.innerHTML=(r.photoId?'<img class="rthumb" alt="">':'')+'<div class="flex-between" style="margin-bottom:4px"><div style="font-weight:600">'+esc(r.name)+'</div><span class="x" title="Edit">✎</span></div>'+
         (tagsHtml?'<div class="rtags">'+tagsHtml+'</div>':'')+
         (meta?'<div class="rmeta">'+meta+'</div>':'')+
         (r.note?'<div class="rnote">'+esc(r.note)+'</div>':'');
       c.onclick=function(){recipeView(r);};
+      if(r.photoId)(function(c,r){recipePhoto(r.photoId,true).then(function(u){var im=c.querySelector(".rthumb");if(im&&u)im.src=u;else if(im)im.remove();});})(c,r);
       c.querySelector(".x").onclick=function(e){e.stopPropagation();recipeModal(r);};
       cards.appendChild(c);
     });
@@ -1845,34 +1849,74 @@ function recipeLines(t){return String(t||"").split(/\n+/).map(function(l){return
 function recipeView(r){
   var ing=recipeLines(r.ingredients),st=recipeLines(r.steps);
   var html='<div class="rview">'+
+    (r.photoId?'<img class="rphoto" id="rv_photo" alt="">':'')+
     ((r.tags||[]).length?'<div class="rtags" style="margin-bottom:6px">'+r.tags.map(function(t){return '<span class="rtag">'+esc(t)+'</span>';}).join("")+'</div>':'')+
     (ing.length?'<label class="fld">Ingredients</label><ul>'+ing.map(function(l){return '<li>'+esc(l)+'</li>';}).join("")+'</ul>':'')+
     (st.length?'<label class="fld">Instructions</label><ol>'+st.map(function(l){return '<li>'+esc(l)+'</li>';}).join("")+'</ol>':'')+
     (r.note?'<label class="fld">Notes</label><div style="white-space:pre-wrap">'+esc(r.note)+'</div>':'')+
+    (/^https?:\/\//i.test(r.source||"")?'<label class="fld">Source</label><a class="rsrc" href="'+esc(r.source)+'" target="_blank" rel="noopener noreferrer">'+esc(r.source.replace(/^https?:\/\/(www\.)?/i,"").replace(/\/$/,""))+'</a>':(r.source?'<label class="fld">Source</label><div>'+esc(r.source)+'</div>':''))+
     (!ing.length&&!st.length&&!r.note?'<div class="hint">Nothing here yet. Tap Edit to add ingredients and instructions.</div>':'')+
     '</div>';
   openModal(r.name||"Recipe",html,null,null);
   var act=document.querySelector("#modal .actions");
   var ed=el("button","btn primary","Edit");ed.onclick=function(){closeModal();recipeModal(r);};act.appendChild(ed);
+  if(r.photoId)recipePhoto(r.photoId,false).then(function(u){var im=document.getElementById("rv_photo");if(im&&u)im.src=u;else if(im)im.remove();});
 }
+/* recipe photos live in the encrypted media store (kind "recipe"); returns an object URL or null */
+function recipePhoto(id,thumb){
+  if(!id||!mediaReady())return Promise.resolve(null);
+  var m=privItems[id];
+  return (m?Promise.resolve(m):fetchPrivateMedia(true).then(function(){return privItems[id];})).then(function(m){
+    if(!m)return null;return thumb?ensureThumb(m):ensureUrl(m);
+  }).catch(function(){return null;});
+}
+function uploadRecipePhoto(file,onMsg){
+  if(!mediaReady())return Promise.reject(new Error("Set up Cloud Sync first"));
+  return prepFile(file).then(function(p){
+    if(p.meta.type!=="image")throw new Error("Please choose a photo");
+    p.meta.kind="recipe";
+    return uploadPrepared(p,function(fr){if(onMsg)onMsg("\ud83d\udd12 Uploading photo\u2026 "+Math.round(fr*100)+"%");});
+  }).then(function(id){return fetchPrivateMedia(true).then(function(){return id;});});
+}
+function deleteRecipePhoto(id){if(!id||!mediaReady())return;postScript({media:"del",id:id},"x").then(function(){idbDelPrefix(id+"_");delete privItems[id];}).catch(function(){});}
 function recipeModal(r){
   r=r||{};var isEdit=!!r.id;
   openModal((isEdit?"Edit":"New")+" Recipe",
     '<label class="fld">Name</label><input class="in" id="rp_name" value="'+esc(r.name||"")+'" placeholder="e.g. Taco Tuesday">'+
     '<label class="fld">Tags (comma-separated)</label><input class="in" id="rp_tags" value="'+esc((r.tags||[]).join(", "))+'" placeholder="e.g. quick, vegetarian, kids">'+
+    '<label class="fld">Photo</label><div class="row" style="align-items:center;gap:10px"><img id="rp_pimg" alt="" style="width:64px;height:64px;border-radius:10px;object-fit:cover;background:var(--panel2);display:none"><button type="button" class="btn sm" id="rp_padd">'+(r.photoId?"Change photo":"Add photo")+'</button><button type="button" class="btn sm" id="rp_prm" style="'+(r.photoId?"":"display:none")+'">Remove</button></div><div class="hint" id="rp_pmsg" style="margin-top:4px">'+(mediaReady()?"":"Set up Cloud Sync to add photos.")+'</div>'+
     '<label class="fld">Ingredients (one per line — used for the grocery list)</label><textarea class="in" id="rp_ing" style="min-height:110px" placeholder="2 cloves garlic\n1 lb ground beef\ntaco shells">'+esc(r.ingredients||"")+'</textarea>'+
     '<label class="fld">Instructions (one step per line)</label><textarea class="in" id="rp_steps" style="min-height:140px" placeholder="Brown the beef with the garlic.\nAdd the seasoning and simmer 5 minutes.\nFill the shells and serve.">'+esc(r.steps||"")+'</textarea>'+
     (!r.steps&&/(^|\s)1[.)]\s/.test(r.note||"")?'<button type="button" class="btn sm" id="rp_move" style="margin-top:10px">Move numbered steps from Notes into Instructions</button>':'')+
     '<label class="fld">Notes & modifications</label><textarea class="in" id="rp_note" style="min-height:80px" placeholder="e.g. used 2 cloves garlic instead of 1; baked 5 min longer">'+esc(r.note||"")+'</textarea>'+
+    '<label class="fld">Source (optional link or book)</label><input class="in" id="rp_src" value="'+esc(r.source||"")+'" placeholder="https://\u2026">'+
     '<div class="hint" style="margin-top:6px">Saved with your hub and synced to your Google Drive, so your notes won\u2019t be lost.</div>',
     function(){
       var tags=$("#rp_tags").value.split(",").map(function(s){return s.trim();}).filter(Boolean);
-      var o=Object.assign({},r,{id:r.id||uid(),name:$("#rp_name").value.trim()||"Recipe",tags:tags,ingredients:$("#rp_ing").value.trim(),steps:$("#rp_steps").value.trim(),note:$("#rp_note").value.trim()});
+      if(photoBusy){$("#rp_pmsg").textContent="Hang on \u2014 the photo is still uploading.";return;}
+      var o=Object.assign({},r,{id:r.id||uid(),name:$("#rp_name").value.trim()||"Recipe",tags:tags,ingredients:$("#rp_ing").value.trim(),steps:$("#rp_steps").value.trim(),note:$("#rp_note").value.trim(),source:$("#rp_src").value.trim(),photoId:photoId||""});
+      if(r.photoId&&r.photoId!==photoId)deleteRecipePhoto(r.photoId);
+      newPhotos.forEach(function(pid){if(pid!==photoId)deleteRecipePhoto(pid);});
       if(isEdit)state.recipes=state.recipes.map(function(x){return x.id===r.id?o:x;});else{state.recipes=state.recipes||[];state.recipes.push(o);}
       save();scheduleRecipeExport();closeModal();renderMeals();
     },
-    isEdit?function(){confirmModal("Delete the recipe \u201c"+(r.name||"Recipe")+"\u201d?",function(){state.recipes=state.recipes.filter(function(x){return x.id!==r.id;});save();scheduleRecipeExport();renderMeals();});}:null
+    isEdit?function(){confirmModal("Delete the recipe \u201c"+(r.name||"Recipe")+"\u201d?",function(){if(r.photoId)deleteRecipePhoto(r.photoId);state.recipes=state.recipes.filter(function(x){return x.id!==r.id;});save();scheduleRecipeExport();renderMeals();});}:null
   );
+  var photoId=r.photoId||"",photoBusy=false,newPhotos=[];
+  setTimeout(function(){
+    var img=$("#rp_pimg"),add=$("#rp_padd"),rm=$("#rp_prm"),msg=$("#rp_pmsg");if(!add)return;
+    function show(id){if(!id){img.style.display="none";img.removeAttribute("src");return;}recipePhoto(id,true).then(function(u){if(u&&photoId===id){img.src=u;img.style.display="";}});}
+    show(photoId);
+    add.onclick=function(){
+      if(!mediaReady()){msg.textContent="Set up Cloud Sync to add photos.";return;}
+      var inp=document.createElement("input");inp.type="file";inp.accept="image/*";
+      inp.onchange=function(){var f=inp.files[0];if(!f)return;photoBusy=true;add.disabled=true;
+        uploadRecipePhoto(f,function(t){msg.textContent=t;}).then(function(id){photoId=id;newPhotos.push(id);msg.textContent="";add.textContent="Change photo";rm.style.display="";show(id);})
+          .catch(function(e){msg.textContent="Couldn\u2019t add the photo: "+(e.message||e);}).then(function(){photoBusy=false;add.disabled=false;});};
+      inp.click();
+    };
+    rm.onclick=function(){photoId="";show("");rm.style.display="none";add.textContent="Add photo";};
+  },0);
   setTimeout(function(){var mv=document.getElementById("rp_move");if(!mv)return;mv.onclick=function(){
     var n=$("#rp_note").value,i=n.search(/(^|\s)1[.)]\s/);if(i<0)return;
     var before=n.slice(0,i).replace(/\s*(method|instructions|directions|steps)\s*:?\s*$/i,"").trim();
@@ -1905,18 +1949,29 @@ function importRecipesText(t){
   function txt(v){return Array.isArray(v)?v.map(function(x){return String(x).trim();}).filter(Boolean).join("\n"):String(v||"").trim();}
   state.recipes=state.recipes||[];
   var have={};state.recipes.forEach(function(r){have[(r.name||"").trim().toLowerCase()]=1;});
-  var added=0,skipped=0;
+  var added=0,skipped=0,photos=[];
   list.forEach(function(x){
     if(!x||!x.name)return;var k=String(x.name).trim().toLowerCase();
     if(have[k]){skipped++;return;}have[k]=1;
     var tags=Array.isArray(x.tags)?x.tags:String(x.tags||"").split(",");
-    state.recipes.push({id:uid(),name:String(x.name).trim(),tags:tags.map(function(s){return String(s).trim();}).filter(Boolean),
-      ingredients:txt(x.ingredients),steps:txt(x.steps||x.instructions||x.method),note:txt(x.note||x.notes)});
-    added++;
+    var rec={id:uid(),name:String(x.name).trim(),tags:tags.map(function(s){return String(s).trim();}).filter(Boolean),
+      ingredients:txt(x.ingredients),steps:txt(x.steps||x.instructions||x.method),note:txt(x.note||x.notes),source:String(x.source||"").trim(),photoId:""};
+    state.recipes.push(rec);added++;
+    if(typeof x.photo==="string"&&/^data:image\//.test(x.photo))photos.push({rec:rec,data:x.photo});
   });
   if(!added&&!skipped){if(msg)msg.textContent="No recipes found in that file.";return;}
-  save();scheduleRecipeExport();closeModal();renderMeals();
-  infoModal("Imported "+added+" recipe"+(added===1?"":"s")+(skipped?" ("+skipped+" skipped because you already have a recipe with that name)":"")+".");
+  save();scheduleRecipeExport();renderMeals();
+  var done="Imported "+added+" recipe"+(added===1?"":"s")+(skipped?" ("+skipped+" skipped because you already have a recipe with that name)":"")+".";
+  if(!photos.length){closeModal();infoModal(done);return;}
+  if(!mediaReady()){closeModal();infoModal(done+" Their photos were left out \u2014 set up Cloud Sync first, then import again to add them.");return;}
+  var i=0,failed=0;
+  function next(){
+    if(i>=photos.length){save();renderMeals();closeModal();infoModal(done+(failed?" "+failed+" photo"+(failed>1?"s":"")+" couldn\u2019t be added.":""));return;}
+    var ph=photos[i++];if(msg)msg.textContent="\ud83d\udd12 Adding photo "+i+" of "+photos.length+"\u2026";
+    fetch(ph.data).then(function(r){return r.blob();}).then(function(b){return uploadRecipePhoto(new File([b],"recipe.jpg",{type:b.type||"image/jpeg"}));})
+      .then(function(id){ph.rec.photoId=id;}).catch(function(){failed++;}).then(next);
+  }
+  next();
 }
 var photoMode="grid",photoIdx=0,photoSound=false,photoList=[];
 function renderPhotos(){
@@ -2718,13 +2773,13 @@ function fetchPrivateMedia(force){
       if(privItems[it.id])return privItems[it.id];
       return decPart(new Uint8Array(_unb64(it.m))).then(function(pt){
         var meta=JSON.parse(new TextDecoder().decode(pt));
-        var o={priv:true,id:it.id,type:meta.type,mime:meta.mime,parts:meta.parts,thumb:!!meta.thumb,added:meta.added||0,
+        var o={priv:true,id:it.id,type:meta.type,mime:meta.mime,parts:meta.parts,thumb:!!meta.thumb,added:meta.added||0,kind:meta.kind||"",
           orient:(meta.h&&meta.w&&meta.h>meta.w*1.1)?"p":"l",url:null,thumbUrl:null};
         privItems[it.id]=o;return o;
       }).catch(function(){return null;}); // wrong passphrase or damaged item: skip it
     }));
   }).then(function(list){
-    privList=list.filter(Boolean).sort(function(a,b){return b.added-a.added;});
+    privList=list.filter(function(m){return m&&m.kind!=="recipe";}).sort(function(a,b){return b.added-a.added;});   // recipe photos stay out of Photos and the slideshow
     privListAt=Date.now();privListP=null;setTimeout(warmCache,3000);return privList;
   }).catch(function(){privListP=null;return privList;});
   return privListP;
@@ -2813,7 +2868,7 @@ function uploadPrepared(p,onProg){
   }).then(function(){
     var meta=Object.assign({v:1,parts:n,size:size,thumb:!!p.thumb,added:Date.now()},p.meta);
     return encPart(new TextEncoder().encode(JSON.stringify(meta))).then(function(b64){return postScript({media:"put",id:id,part:"m"},b64);});
-  });
+  }).then(function(){return id;});
 }
 var mediaUploading=false,lastMediaMsg=null;
 function addMediaFiles(files,statusEl,after){
