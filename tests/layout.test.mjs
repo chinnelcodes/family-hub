@@ -135,6 +135,7 @@ for (const size of ["phoneSmall", "phone", "tabletLandscape"]) {
       "starter chores": () => choreStarterModal(),
       "starter up-for-grabs": () => choreStarterModal(true),
       "chores import": () => choreImportModal(),
+      "countdown": () => countdownModal(),
     };
     const problems = [];
     for (const [name, fn] of Object.entries(popups)) {

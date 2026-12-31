@@ -1252,26 +1252,38 @@ function eventModal(ev,ds){
 /* ----- Countdowns ----- */
 var CD_EMOJI=["🎉","🎂","🎄","🎃","🏖️","✈️","🎸","⚽","🎮","🍦","🐣","❤️","⭐","🎁","🏫","🎢"];
 var CD_COLORS=["#ffcf5c","#6ea8fe","#49d6a0","#ff7a90","#c89bff","#7ee7e7","#ff9f6e","#9ad36b"];
+/* the first character the person typed, keeping multi-part emoji (skin tones, families, flags) whole */
+function firstEmoji(t){t=String(t||"").trim();if(!t)return "";
+  try{if(window.Intl&&Intl.Segmenter){var it=new Intl.Segmenter(undefined,{granularity:"grapheme"}).segment(t)[Symbol.iterator]().next();return it.done?"":it.value.segment;}}catch(e){}
+  return Array.from(t)[0];}
 function countdownModal(c){
   c=c||{};var isEdit=!!c.id;
-  var emo=CD_EMOJI.map(function(e){return '<button type="button" class="btn sm emob'+((c.emoji||"🎉")===e?" primary":"")+'" data-e="'+e+'" style="font-size:1.1rem">'+e+'</button>';}).join("");
+  var custom=c.emoji&&CD_EMOJI.indexOf(c.emoji)<0?c.emoji:"";
+  var emo=CD_EMOJI.map(function(e){return '<button type="button" class="btn sm emob'+(!custom&&(c.emoji||"🎉")===e?" primary":"")+'" data-e="'+e+'" style="font-size:1.1rem">'+e+'</button>';}).join("")+
+    // any emoji from the phone's own keyboard
+    '<input class="in" id="cd_emo_any" value="'+esc(custom)+'" placeholder="\uff0b" aria-label="Type any emoji" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" style="width:64px;flex:0 0 auto;text-align:center;font-size:1.2rem;padding:6px 4px'+(custom?';border-color:var(--accent);border-width:2px':'')+'">';
   var cols=CD_COLORS.map(function(col){return '<button type="button" class="colb" data-c="'+col+'" style="width:34px;height:34px;border-radius:50%;background:'+col+';border:3px solid '+((c.color||CD_COLORS[0])===col?"#fff":"transparent")+'"></button>';}).join("");
   openModal((isEdit?"Edit":"New")+" Countdown",
     '<label class="fld">What are you counting down to?</label><input class="in" id="cd_title" value="'+esc(c.title||"")+'" placeholder="My birthday!">'+
     '<label class="fld">Pick the date</label><input class="in" type="date" id="cd_date" value="'+esc(c.date||todayStr())+'">'+
     '<label class="fld">Pick an icon</label><div class="row" id="cd_emo">'+emo+'</div>'+
+    '<div class="hint" style="margin-top:6px">Or tap \uff0b and choose any emoji from your keyboard\u2019s emoji button (\ud83d\ude00).</div>'+
     '<label class="fld">Pick a color</label><div class="row" id="cd_col" style="gap:10px">'+cols+'</div>',
     function(){
-      var e=document.querySelector("#cd_emo .emob.primary"),col=document.querySelector("#cd_col .colb.sel");
+      var e=document.querySelector("#cd_emo .emob.primary"),col=document.querySelector("#cd_col .colb.sel"),any=firstEmoji($("#cd_emo_any").value);
       var o={id:c.id||uid(),title:$("#cd_title").value.trim()||"My countdown",date:$("#cd_date").value,
-        emoji:e?e.dataset.e:(c.emoji||"🎉"),color:col?col.dataset.c:(c.color||CD_COLORS[0])};
+        emoji:any||(e?e.dataset.e:(c.emoji||"🎉")),color:col?col.dataset.c:(c.color||CD_COLORS[0])};
       if(isEdit)state.countdowns=state.countdowns.map(function(x){return x.id===c.id?o:x;});else state.countdowns.push(o);
       save();closeModal();render();
     },
     isEdit?function(){state.countdowns=state.countdowns.filter(function(x){return x.id!==c.id;});save();closeModal();render();}:null
   );
   setTimeout(function(){
-    document.querySelectorAll("#cd_emo .emob").forEach(function(b){b.onclick=function(){document.querySelectorAll("#cd_emo .emob").forEach(function(x){x.classList.remove("primary");});b.classList.add("primary");};});
+    var anyIn=$("#cd_emo_any");
+    function markAny(on){if(!anyIn)return;anyIn.style.borderColor=on?"var(--accent)":"";anyIn.style.borderWidth=on?"2px":"";}
+    document.querySelectorAll("#cd_emo .emob").forEach(function(b){b.onclick=function(){document.querySelectorAll("#cd_emo .emob").forEach(function(x){x.classList.remove("primary");});b.classList.add("primary");if(anyIn)anyIn.value="";markAny(false);};});
+    if(anyIn)anyIn.oninput=function(){var v=firstEmoji(anyIn.value);if(anyIn.value&&v!==anyIn.value)anyIn.value=v;   // keep just one emoji
+      if(v){document.querySelectorAll("#cd_emo .emob").forEach(function(x){x.classList.remove("primary");});}markAny(!!v);};
     var cbs=document.querySelectorAll("#cd_col .colb");
     cbs.forEach(function(b){
       if(b.dataset.c===(c.color||CD_COLORS[0]))b.classList.add("sel");

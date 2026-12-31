@@ -200,6 +200,29 @@ test("Home: a saved section order from before Today's Meals existed gets it afte
   await ctx.close();
 });
 
+// ---------------- Countdowns ----------------
+test("countdowns can use any emoji from the phone's keyboard", async () => {
+  const { page, ctx } = await hub("phone");
+  await page.evaluate(() => { state.countdowns = []; countdownModal(); });
+  await page.fill("#cd_title", "Trip to Japan");
+  await page.fill("#cd_emo_any", "🗾");
+  assert.equal(await page.locator("#cd_emo .emob.primary").count(), 0, "typing an emoji unselects the preset");
+  await page.locator("#modal .actions .btn.primary").last().click();
+  assert.equal(await page.evaluate(() => state.countdowns[0].emoji), "🗾");
+  // editing shows it again, and multi-part emoji stay whole
+  await page.evaluate(() => countdownModal(state.countdowns[0]));
+  assert.equal(await page.inputValue("#cd_emo_any"), "🗾");
+  await page.fill("#cd_emo_any", "👨‍👩‍👧‍👦🎈");
+  await page.locator("#cd_emo_any").dispatchEvent("input");
+  assert.equal(await page.inputValue("#cd_emo_any"), "👨‍👩‍👧‍👦", "keeps just the first emoji, whole");
+  // picking a preset clears the typed one
+  await page.locator("#cd_emo .emob").first().click();
+  assert.equal(await page.inputValue("#cd_emo_any"), "");
+  await page.locator("#modal .actions .btn.primary").last().click();
+  assert.equal(await page.evaluate(() => state.countdowns[0].emoji), await page.evaluate(() => CD_EMOJI[0]));
+  await ctx.close();
+});
+
 // ---------------- Recipes ----------------
 test("Recipes has its own tab, right after Meals", async () => {
   const { page, ctx } = await hub();
