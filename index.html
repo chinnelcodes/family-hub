@@ -2772,7 +2772,8 @@ function parentToggleBtn(){
 }
 function parentGate(fn){
   if(!hasPin()||parentUnlocked){fn();return;}
-  function tryPin(val){if(verifyPin(val)){unlockParent();closeModal();fn();return true;}return false;}
+  var unlocked=false;   // the PIN can unlock by typing and by Enter: only act once
+  function tryPin(val){if(unlocked)return true;if(verifyPin(val)){unlocked=true;unlockParent();closeModal();fn();return true;}return false;}
   openModal("Parent PIN",
     '<div class="hint">Ask a parent to unlock this.</div>'+
     '<input class="in" id="pin_in" type="password" inputmode="numeric" autocomplete="off" style="font-size:1.6rem;text-align:center;letter-spacing:8px;margin-top:12px" placeholder="••••">'+

@@ -275,9 +275,13 @@ test("Parent PIN: Enter works, and a wrong PIN is refused", async () => {
   await page.locator("#pin_in").fill("1111");
   await page.locator("#pin_in").press("Enter");
   assert.match(await page.locator("#pin_err").innerText(), /Wrong PIN/);
-  await page.locator("#pin_in").fill("2468");
+  await page.locator("#pin_in").fill("2468");   // unlocks as it's typed...
+  await page.evaluate(() => document.getElementById("pin_in").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" })));   // ...then Enter
+  assert.equal(await page.evaluate(() => window.__ok), 1, "unlocking by typing and then pressing Enter should only act once");
+  await page.evaluate(() => { lockParent(); window.__ok = 0; parentGate(() => { window.__ok++; }); });
+  await page.locator("#pin_in").evaluate((i) => { i.value = "2468"; });   // a PIN put in without typing (e.g. pasted)
   await page.locator("#pin_in").press("Enter");
-  assert.equal(await page.evaluate(() => window.__ok), 1);
+  assert.equal(await page.evaluate(() => window.__ok), 1, "Enter unlocks");
   await ctx.close();
 });
 
