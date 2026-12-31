@@ -8,16 +8,16 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Family Hub">
 <meta name="application-name" content="Family Hub">
-<meta name="theme-color" content="#0f1221">
+<meta name="theme-color" content="#ffffff">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.json">
 <title>Family Hub</title>
-<meta name="claude:search" content="A touchscreen family command center for a wall-mounted tablet, a subscription-free alternative to a Skylight Calendar. It shows a color-coded family calendar, chores and routines, a star rewards store, shared lists, and a weekly meal plan, with a photo and video screensaver that pulls from a shared Google Drive folder. Everything is editable in Settings; data is saved in the browser with export and import.">
+<meta name="claude:search" content="A touchscreen family command center for a wall-mounted tablet, a subscription-free alternative to a Skylight Calendar. It shows a color-coded family calendar, chores and routines, a star rewards store, shared lists, and a weekly meal plan, with an end-to-end encrypted photo and video screensaver and private sync through the family’s own Google Script. Everything is editable in Settings; data is saved in the browser with export and import.">
 <style>
   :root{
-    --bg:#0f1221; --panel:#1a1f36; --panel2:#232a47; --line:#2e3657;
-    --text:#eef1f8; --dim:#9aa3c4; --accent:#6ea8fe; --good:#49d6a0; --warn:#ffcf5c; --bad:#ff7a90;
+    --bg:#ffffff; --panel:#f5f7fc; --panel2:#eaeef7; --line:#dfe4ef;
+    --text:#1a2036; --dim:#5c6688; --accent:#3d8bff; --good:#2bbf87; --warn:#f5b301; --bad:#f26d85;
     --hero:linear-gradient(135deg,#243056,#3a2a63 60%,#1d3a52);
     --radius:18px; --shadow:0 8px 30px rgba(0,0,0,.35);
     --fs:17px;
@@ -133,7 +133,6 @@
   #saver{position:fixed;inset:0;background:#000;z-index:100;display:none;align-items:center;justify-content:center}
   #saver.show{display:flex}
   #saver img,#saver video{max-width:100%;max-height:100%;object-fit:contain}
-  #saver iframe{width:100%;height:100%;border:0}
   #saver .ov{position:absolute;left:0;right:0;bottom:0;padding:30px;background:linear-gradient(transparent,rgba(0,0,0,.65));pointer-events:none}
   #saver .ov .t{font-size:2.4rem;font-weight:700}
   #saver .ov .d{font-size:1.2rem;color:#cfd6f0}
@@ -144,6 +143,7 @@
   .seg button.active{background:var(--accent);color:#07122b}
   .tag{display:inline-block;padding:3px 8px;border-radius:7px;font-size:.72rem;font-weight:700;color:#07122b}
   .flex-between{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+  .view > .flex-between + .hint{margin:-4px 2px 14px}
   .daychores{margin-top:6px}
   .mini{font-size:.8rem;color:var(--dim)}
 
@@ -198,7 +198,6 @@
   .photo-grid .ph .pv,.fthumb .pv{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:1.5rem;color:#fff;background:#000}
   .stage{background:#000;border-radius:14px;overflow:hidden;height:52vh;min-height:240px;display:flex;align-items:center;justify-content:center}
   .stage img{max-width:100%;max-height:100%;object-fit:contain}
-  .stage iframe{width:100%;height:100%;border:0}
   .filmstrip{display:flex;gap:8px;overflow-x:auto;padding:4px 2px 8px;-webkit-overflow-scrolling:touch}
   .fthumb{flex:0 0 84px;height:64px;border-radius:8px;overflow:hidden;background:var(--panel2);position:relative;border:2px solid transparent;cursor:pointer}
   .fthumb.active{border-color:var(--accent)}
@@ -220,6 +219,11 @@
   .cd-card .edit{position:absolute;top:8px;right:10px;font-size:.95rem;opacity:.7}
   .cd-add{flex:0 0 150px;min-height:120px;border-radius:18px;border:2px dashed var(--line);background:var(--panel);color:var(--dim);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-weight:700;scroll-snap-align:start}
   .cd-add .plus{font-size:1.8rem}
+  .gate-tag{margin-left:auto;flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:.72rem;font-weight:600;letter-spacing:.3px;line-height:1.2;background:var(--panel2);color:var(--dim)}
+  .gate-tag svg{width:13px;height:13px}
+  .gate-tag.admin{background:color-mix(in srgb,var(--accent) 18%,var(--panel2));color:var(--text)}
+  .gate-tag.parent{background:color-mix(in srgb,var(--good) 18%,var(--panel2));color:var(--text)}
+  .gate-tag.setup{background:color-mix(in srgb,var(--accent) 18%,var(--panel2));color:var(--text)}
 </style>
 </head>
 <body>
@@ -275,20 +279,18 @@ function save(){
   scheduleSyncPush();
 }
 /* ---------- cloud sync (end-to-end encrypted) ---------- */
-var DEVICE_LOCAL=["theme","fontScale","fontFamily","layoutMode","devMode","sync"]; // kept per-device, not overwritten by remote
+var DEVICE_LOCAL=["theme","fontScale","fontFamily","layoutMode","devMode","sync","gcalShow","mediaStore","mediaData","boardMe","saverOn"]; // kept per-device, not overwritten by remote
 var SYNC={pushTimer:null};
 var lastSyncAt=(function(){try{return +localStorage.getItem("familyHub.lastSync")||0;}catch(e){return 0;}})();
 function markSynced(){lastSyncAt=Date.now();try{localStorage.setItem("familyHub.lastSync",String(lastSyncAt));}catch(e){}updateSyncStatus();}
 function relTime(ts){if(!ts)return "never";var s=Math.floor((Date.now()-ts)/1000);if(s<10)return "just now";if(s<60)return s+" sec ago";var m=Math.floor(s/60);if(m<60)return m+" min ago";var h=Math.floor(m/60);if(h<24)return h+" hr ago";return Math.floor(h/24)+" day(s) ago";}
-function syncStatusText(){if(!syncOn())return "⚪ Not connected";if(!lastSyncAt)return "🟡 Connected — not synced yet";return "🟢 Last synced "+relTime(lastSyncAt);}
+function syncStatusText(){if(!syncOn())return "Not connected";if(!lastSyncAt)return "Connected — not synced yet";return "Last synced "+relTime(lastSyncAt);}
 function updateSyncStatus(){var e=document.getElementById("sync_status");if(e)e.textContent=syncStatusText();}
 function syncOn(){
   var s=state.settings.sync;
   if(!(s&&s.passphrase&&window.crypto&&crypto.subtle))return false;
-  if(s.provider==="gas")return !!s.gasUrl;
-  return !!(s.binId&&s.key);
+  return !!s.gasUrl;
 }
-function binURL(latest){return "https://api.jsonbin.io/v3/b/"+encodeURIComponent(state.settings.sync.binId)+(latest?"/latest":"");}
 // encryption helpers (AES-GCM key derived from the family passphrase via PBKDF2)
 function _b64(buf){var b=new Uint8Array(buf),s="";for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s);}
 function _unb64(str){var s=atob(str),b=new Uint8Array(s.length);for(var i=0;i<s.length;i++)b[i]=s.charCodeAt(i);return b.buffer;}
@@ -317,22 +319,15 @@ function cloudPush(){
   var rev=state._rev||0,s=state.settings.sync;
   return _encryptState().then(function(enc){
     var body=JSON.stringify({_rev:rev,enc:enc});
-    if(s.provider==="gas"){
-      return fetch(s.gasUrl,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:body});
-    }
-    return fetch(binURL(false),{method:"PUT",headers:{"Content-Type":"application/json","X-Master-Key":s.key},body:body});
+    var pu=s.gasUrl+(state.settings.gcalToken?((s.gasUrl.indexOf("?")>=0?"&":"?")+"token="+encodeURIComponent(state.settings.gcalToken)):"");
+    return fetch(pu,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:body});
   }).then(function(){markSynced();}).catch(function(){});
 }
 function cloudPull(initial,report){
   var out=report?document.getElementById("sync_result"):null;
   var s=state.settings.sync;
   if(!syncOn()){if(out)out.textContent="Fill in the sync details and a family passphrase (and make sure you're on https).";return Promise.resolve();}
-  var fetchRec;
-  if(s.provider==="gas"){
-    fetchRec=fetch(s.gasUrl).then(function(r){return r.text();}).then(function(t){if(!t||!t.trim())return null;try{return JSON.parse(t);}catch(e){return null;}});
-  }else{
-    fetchRec=fetch(binURL(true),{headers:{"X-Master-Key":s.key}}).then(function(r){return r.json();}).then(function(j){return j&&j.record;});
-  }
+  var fetchRec=fetch(s.gasUrl).then(function(r){return r.text();}).then(function(t){if(!t||!t.trim())return null;try{return JSON.parse(t);}catch(e){return null;}});
   return fetchRec
     .then(function(rec){
       if(!rec||!rec.enc){ if(initial)cloudPush(); markSynced(); if(out)out.innerHTML='<span style="color:var(--good)">Connected. This device\u2019s data is now the encrypted shared copy.</span>'; return; }
@@ -360,9 +355,9 @@ function defaults(){
   return {
     title:"Family Hub",
     people:[
-      {id:"p1",name:"Mom",color:PALETTE[0]},
-      {id:"p2",name:"Dad",color:PALETTE[1]},
-      {id:"p3",name:"Kid",color:PALETTE[2]}
+      {id:"p1",name:"Mom",color:PALETTE[0],parent:true},
+      {id:"p2",name:"Dad",color:PALETTE[1],parent:true},
+      {id:"p3",name:"Kid",color:PALETTE[2],parent:false}
     ],
     events:[],
     countdowns:[
@@ -386,18 +381,17 @@ function defaults(){
     reminders:[],
     settings:{
       pinHash:"",pinSalt:"",
-      theme:"midnight",
+      theme:"white",
       fontScale:"m",
       fontFamily:"system",
       layoutMode:"auto",
       devMode:false,
       dashOrder:["reminders","countdowns","schedule","chores","lists","whiteboard"],
       verseMode:"both",esvApiKey:"",
-      driveApiKey:"",driveFolderId:"",manualMedia:[],
       saverMins:5,saverSecs:8,pairPortraits:true,
       allowanceStars:5,allowanceAmount:5,currency:"$",
-      gcalKey:"",gcals:[],
-      sync:{provider:"gas",binId:"",key:"",gasUrl:"",passphrase:""},
+      gcalToken:"",gcalDays:90,gcalShow:null,mediaStore:"save",mediaData:false,saverOn:true,
+      sync:{gasUrl:"",passphrase:""},
       weather:{lat:"",lon:"",label:""}
     }
   };
@@ -410,7 +404,14 @@ if(!state){state=defaults();save();}
   for(var k in d){if(!(k in state))state[k]=d[k];}
   if(!state.settings)state.settings=d.settings;
   for(var s in d.settings){if(!(s in state.settings))state.settings[s]=d.settings[s];}
+  // parent/kid roles: first time, guess parents from common names
+  if(state.people&&!state.people.some(function(p){return "parent" in p;})){
+    state.people.forEach(function(p){p.parent=/^(mom|mum|mommy|mummy|mama|dad|daddy|papa|mother|father)$/i.test((p.name||"").trim());});
+    persistLocalOnly();
+  }
 })();
+function isParent(p){return !!(p&&p.parent);}
+function kidsOnly(){var k=state.people.filter(function(p){return !isParent(p);});return k.length?k:state.people;}
 
 /* ---------- helpers ---------- */
 function $(s,el){return (el||document).querySelector(s);}
@@ -504,25 +505,28 @@ function quoteOfDay(){return QUOTES[dayOfYear()%QUOTES.length];}
 
 /* ---------- themes ---------- */
 var THEMES={
-  midnight:{name:"Midnight",vars:{"--bg":"#0f1221","--appbg":"linear-gradient(160deg,#0f1221 0%,#212c56 50%,#0f1726 100%)","--panel":"#1a1f36","--panel2":"#232a47","--line":"#2e3657","--text":"#eef1f8","--dim":"#9aa3c4","--accent":"#6ea8fe","--good":"#49d6a0","--warn":"#ffcf5c","--bad":"#ff7a90","--hero":"linear-gradient(135deg,#243056,#3a2a63 60%,#1d3a52)"}},
-  ocean:{name:"Ocean",vars:{"--bg":"#071d28","--appbg":"linear-gradient(160deg,#071d28 0%,#0d4556 55%,#0a2436 100%)","--panel":"#0e2a36","--panel2":"#123c4a","--line":"#1c4e5e","--text":"#eaf7fa","--dim":"#8fc2cf","--accent":"#35d0c0","--good":"#58e0b0","--warn":"#ffd166","--bad":"#ff8a8a","--hero":"linear-gradient(135deg,#0d4556,#1a6b7a 60%,#0a3550)"}},
-  forest:{name:"Forest",vars:{"--bg":"#0e1a14","--appbg":"linear-gradient(160deg,#0e1a14 0%,#18402e 55%,#0c2420 100%)","--panel":"#13251c","--panel2":"#1b3328","--line":"#27463a","--text":"#eaf5ee","--dim":"#9ac4b0","--accent":"#56d98f","--good":"#7ee0a6","--warn":"#ffd166","--bad":"#ff8a8a","--hero":"linear-gradient(135deg,#17402e,#1f5a3f 60%,#0f3b34)"}},
-  grape:{name:"Grape",vars:{"--bg":"#150f22","--appbg":"linear-gradient(160deg,#150f22 0%,#3a2363 55%,#1a1030 100%)","--panel":"#201634","--panel2":"#2c2047","--line":"#3b2d5e","--text":"#f1ecfb","--dim":"#b4a6d6","--accent":"#b78bff","--good":"#68e0b0","--warn":"#ffcf5c","--bad":"#ff7aa8","--hero":"linear-gradient(135deg,#3a2363,#5a2a7a 60%,#2a2363)"}},
-  sunset:{name:"Sunset",vars:{"--bg":"#1c1116","--appbg":"linear-gradient(160deg,#1c1116 0%,#5a2440 45%,#7a3a2a 100%)","--panel":"#2a1820","--panel2":"#3a2230","--line":"#4d2d3c","--text":"#fdeee9","--dim":"#d6a9b4","--accent":"#ff9f6e","--good":"#5fd6a0","--warn":"#ffd05c","--bad":"#ff6b8a","--hero":"linear-gradient(135deg,#5a2440,#7a3a2a 60%,#512a4a)"}},
-  aurora:{name:"Aurora",vars:{"--bg":"#0b1a2a","--appbg":"linear-gradient(160deg,#0b1a2a 0%,#123a4a 30%,#2a1a5a 65%,#3a1030 100%)","--panel":"#141b2e","--panel2":"#1d2742","--line":"#2b3a5e","--text":"#eef3fb","--dim":"#a7b4d6","--accent":"#6ee7e7","--good":"#7ee0a6","--warn":"#ffd166","--bad":"#ff7aa8","--hero":"linear-gradient(135deg,#123a4a,#2a1a5a 60%,#3a1030)"}},
-  candy:{name:"Candy",vars:{"--bg":"#2a1030","--appbg":"linear-gradient(160deg,#2a1030 0%,#6a1f5a 35%,#1f2a6a 70%,#0f2a3a 100%)","--panel":"#241433","--panel2":"#301a45","--line":"#44305e","--text":"#fbeefb","--dim":"#cdb4d6","--accent":"#ff9ad5","--good":"#7ee0a6","--warn":"#ffd166","--bad":"#ff6b9a","--hero":"linear-gradient(135deg,#6a1f5a,#1f2a6a 60%,#0f2a3a)"}},
-  sunrise:{name:"Sunrise",vars:{"--bg":"#2a1530","--appbg":"linear-gradient(160deg,#2a1530 0%,#7a2a4a 35%,#b5502a 70%,#d98a2a 100%)","--panel":"#2a1824","--panel2":"#3a2230","--line":"#4d2d3c","--text":"#fdeee9","--dim":"#e0b8b0","--accent":"#ffd166","--good":"#5fd6a0","--warn":"#ffcf5c","--bad":"#ff6b8a","--hero":"linear-gradient(135deg,#7a2a4a,#b5502a 60%,#d98a2a)"}},
-  christmas:{name:"Christmas",vars:{"--bg":"#0d1f16","--appbg":"linear-gradient(160deg,#0d1f16 0%,#1e5631 50%,#5a1420 100%)","--panel":"#13261b","--panel2":"#1c3326","--line":"#2c4a38","--text":"#f3faf4","--dim":"#a9c9b4","--accent":"#f5c518","--good":"#3fbf6b","--warn":"#ffcf5c","--bad":"#ff5a5f","--hero":"linear-gradient(135deg,#1e5631,#7a1f2b 55%,#15402a)"}},
-  daylight:{name:"Daylight",light:true,vars:{"--bg":"#f4f6fb","--appbg":"linear-gradient(180deg,#eaf0fe 0%,#cdddfb 100%)","--panel":"#ffffff","--panel2":"#eef1f8","--line":"#dde2ef","--text":"#1a2036","--dim":"#5c6688","--accent":"#4a90ff","--good":"#2bbf87","--warn":"#f5b301","--bad":"#f26d85","--hero":"linear-gradient(135deg,#3a5bd6,#6a3fb0 60%,#2a7bd6)"}},
-  sky:{name:"Sky",light:true,vars:{"--bg":"#eef4fb","--appbg":"linear-gradient(180deg,#e6f4fd 0%,#c3e3f6 100%)","--panel":"#ffffff","--panel2":"#e3edf8","--line":"#d2e0f0","--text":"#17283b","--dim":"#5a7088","--accent":"#2ea1ff","--good":"#20bf8f","--warn":"#f2a200","--bad":"#ff5470","--hero":"linear-gradient(135deg,#2ea1ff,#5aa0ff 60%,#1f7bd6)"}},
-  blossom:{name:"Blossom",light:true,vars:{"--bg":"#fdeef2","--appbg":"linear-gradient(180deg,#fdeaf1 0%,#f8cfe2 100%)","--panel":"#ffffff","--panel2":"#fbe9ef","--line":"#f3d6e0","--text":"#3a1f2b","--dim":"#9a6b7c","--accent":"#ff6fa5","--good":"#2bbf87","--warn":"#f5b301","--bad":"#f2566f","--hero":"linear-gradient(135deg,#ff8fb5,#c86fd0 60%,#ff7a9e)"}},
-  mint:{name:"Mint",light:true,vars:{"--bg":"#eafaf1","--appbg":"linear-gradient(180deg,#e7faf0 0%,#c9efdb 100%)","--panel":"#ffffff","--panel2":"#e3f5ec","--line":"#cfe9db","--text":"#16302a","--dim":"#5c8575","--accent":"#1fb98a","--good":"#20bf8f","--warn":"#f2a200","--bad":"#ff5a76","--hero":"linear-gradient(135deg,#2bc79a,#3aa0c0 60%,#2bbf8a)"}},
-  sunny:{name:"Sunny",light:true,vars:{"--bg":"#fff8e6","--appbg":"linear-gradient(180deg,#fff6dd 0%,#fbe6b4 100%)","--panel":"#ffffff","--panel2":"#fbf1d6","--line":"#efe2bd","--text":"#3a2f14","--dim":"#8a7a4c","--accent":"#f2a900","--good":"#2bbf87","--warn":"#f2a200","--bad":"#f2566f","--hero":"linear-gradient(135deg,#ffb01f,#ff8f3a 60%,#ffc53a)"}},
-  lavender:{name:"Lavender",light:true,vars:{"--bg":"#f3eefc","--appbg":"linear-gradient(180deg,#f1ebfc 0%,#ddcdf6 100%)","--panel":"#ffffff","--panel2":"#ece3fb","--line":"#ddd0f2","--text":"#2a2340","--dim":"#776a9a","--accent":"#8a6bff","--good":"#2bbf87","--warn":"#f5b301","--bad":"#f2566f","--hero":"linear-gradient(135deg,#8a6bff,#b06ad0 60%,#7a7bff)"}},
-  peachsky:{name:"Peach Sky",light:true,vars:{"--bg":"#fdeef0","--appbg":"linear-gradient(160deg,#ffe3d0 0%,#ffd9e2 45%,#d6e6fb 100%)","--panel":"#ffffff","--panel2":"#f3edf2","--line":"#e7dee6","--text":"#2e2630","--dim":"#716775","--accent":"#ff7a8a","--good":"#2bbf87","--warn":"#f2a200","--bad":"#f2566f","--hero":"linear-gradient(135deg,#ff9f8a,#ff8fb5 55%,#8fb5ff)"}},
-  cottoncandy:{name:"Cotton Candy",light:true,vars:{"--bg":"#fbeefb","--appbg":"linear-gradient(160deg,#ffd9ec 0%,#e6d6fb 50%,#d2e8fb 100%)","--panel":"#ffffff","--panel2":"#f2edf7","--line":"#e5dded","--text":"#2a2636","--dim":"#6c6682","--accent":"#c86fd0","--good":"#2bbf87","--warn":"#f2a200","--bad":"#f2566f","--hero":"linear-gradient(135deg,#ff8fc8,#b58fe0 55%,#8fb5ff)"}},
-  citrus:{name:"Citrus",light:true,vars:{"--bg":"#fff6ec","--appbg":"linear-gradient(160deg,#fff0c2 0%,#ffe0cf 50%,#ffd6e2 100%)","--panel":"#ffffff","--panel2":"#f6efe8","--line":"#ebe1d7","--text":"#352c22","--dim":"#7d7163","--accent":"#f2954a","--good":"#2bbf87","--warn":"#f2a200","--bad":"#f2566f","--hero":"linear-gradient(135deg,#ffc53a,#ff9f6e 55%,#ff8fb5)"}},
-  seafoam:{name:"Seafoam",light:true,vars:{"--bg":"#ecf7f3","--appbg":"linear-gradient(160deg,#d6f5e6 0%,#d2eef5 55%,#d6e4fb 100%)","--panel":"#ffffff","--panel2":"#ebf2f1","--line":"#dae7e5","--text":"#20302e","--dim":"#627571","--accent":"#1fb6a0","--good":"#20bf8f","--warn":"#f2a200","--bad":"#ff5a76","--hero":"linear-gradient(135deg,#2bc79a,#3aa0c0 55%,#6a8fe0)"}}
+  midnight:{name:"Midnight",vars:{"--bg":"#0f1221","--appbg":"linear-gradient(160deg,#0f1221 0%,#1a2346 100%)","--panel":"#1a1f36","--panel2":"#232a47","--line":"#2e3657","--text":"#eef1f8","--dim":"#9aa3c4","--accent":"#7f9fd8","--good":"#6cc4a0","--warn":"#ffcf5c","--bad":"#ff7a90","--hero":"linear-gradient(135deg,#243056,#3a2a63 60%,#1d3a52)"}},
+  ocean:{name:"Ocean",vars:{"--bg":"#071d28","--appbg":"linear-gradient(160deg,#071d28 0%,#0c3a4a 100%)","--panel":"#0e2a36","--panel2":"#123c4a","--line":"#1c4e5e","--text":"#eaf7fa","--dim":"#8fc2cf","--accent":"#5fb8ae","--good":"#6cc4a6","--warn":"#ffd166","--bad":"#ff8a8a","--hero":"linear-gradient(135deg,#0d4556,#1a6b7a 60%,#0a3550)"}},
+  lagoon:{name:"Lagoon",vars:{"--bg":"#041e24","--appbg":"linear-gradient(160deg,#041e24 0%,#0a4652 100%)","--panel":"#0a2a31","--panel2":"#0f3d46","--line":"#175059","--text":"#e8f9fb","--dim":"#8ccad4","--accent":"#5cc4d2","--good":"#7cc9a2","--warn":"#ffd166","--bad":"#ff8a8a","--hero":"linear-gradient(135deg,#0c4a55,#126f80 60%,#0a3a48)"}},
+  forest:{name:"Forest",vars:{"--bg":"#0e1a14","--appbg":"linear-gradient(160deg,#0e1a14 0%,#163a2a 100%)","--panel":"#13251c","--panel2":"#1b3328","--line":"#27463a","--text":"#eaf5ee","--dim":"#9ac4b0","--accent":"#6dbf96","--good":"#78c9a0","--warn":"#ffd166","--bad":"#ff8a8a","--hero":"linear-gradient(135deg,#17402e,#1f5a3f 60%,#0f3b34)"}},
+  grape:{name:"Grape",vars:{"--bg":"#150f22","--appbg":"linear-gradient(160deg,#150f22 0%,#2f1f55 100%)","--panel":"#201634","--panel2":"#2c2047","--line":"#3b2d5e","--text":"#f1ecfb","--dim":"#b4a6d6","--accent":"#a993d8","--good":"#74c4a4","--warn":"#ffcf5c","--bad":"#ff7aa8","--hero":"linear-gradient(135deg,#3a2363,#5a2a7a 60%,#2a2363)"}},
+  sunset:{name:"Sunset",vars:{"--bg":"#1c1116","--appbg":"linear-gradient(160deg,#1c1116 0%,#4e2139 45%,#683428 100%)","--panel":"#2a1820","--panel2":"#3a2230","--line":"#4d2d3c","--text":"#fdeee9","--dim":"#d6a9b4","--accent":"#e0a283","--good":"#74c4a0","--warn":"#ffd05c","--bad":"#ff6b8a","--hero":"linear-gradient(135deg,#5a2440,#7a3a2a 60%,#512a4a)"}},
+  aurora:{name:"Aurora",vars:{"--bg":"#0b1a2a","--appbg":"linear-gradient(160deg,#0b1a2a 0%,#123a4a 30%,#2a1a5a 65%,#3a1030 100%)","--panel":"#141b2e","--panel2":"#1d2742","--line":"#2b3a5e","--text":"#eef3fb","--dim":"#a7b4d6","--accent":"#7ec6c6","--good":"#84c4a2","--warn":"#ffd166","--bad":"#ff7aa8","--hero":"linear-gradient(135deg,#123a4a,#2a1a5a 60%,#3a1030)"}},
+  candy:{name:"Candy",vars:{"--bg":"#2a1030","--appbg":"linear-gradient(160deg,#24102b 0%,#3f1a3c 35%,#1d2759 70%,#0f2634 100%)","--panel":"#241433","--panel2":"#301a45","--line":"#44305e","--text":"#fbeefb","--dim":"#cdb4d6","--accent":"#dba2c4","--good":"#84c4a2","--warn":"#ffd166","--bad":"#ff6b9a","--hero":"linear-gradient(135deg,#6a1f5a,#1f2a6a 60%,#0f2a3a)"}},
+  sunrise:{name:"Sunrise",vars:{"--bg":"#2a1530","--appbg":"linear-gradient(160deg,#24132a 0%,#5e2440 35%,#84402c 70%,#956132 100%)","--panel":"#2a1824","--panel2":"#3a2230","--line":"#4d2d3c","--text":"#fdeee9","--dim":"#e0b8b0","--accent":"#e0be78","--good":"#74c4a0","--warn":"#ffcf5c","--bad":"#ff6b8a","--hero":"linear-gradient(135deg,#7a2a4a,#b5502a 60%,#d98a2a)"}},
+  christmas:{name:"Garnet",vars:{"--bg":"#230505","--appbg":"linear-gradient(160deg,#230505 0%,#560a0c 100%)","--panel":"#320a0b","--panel2":"#451112","--line":"#661a1c","--text":"#fdf3ec","--dim":"#e2b3ab","--accent":"#d9b75a","--good":"#74c4a0","--warn":"#ffcf5c","--bad":"#ff8a8a","--hero":"linear-gradient(135deg,#a8141c,#6e0c10 55%,#8a5a12)"}},
+  evergreen:{name:"Evergreen",vars:{"--bg":"#0d1f16","--appbg":"linear-gradient(160deg,#0d1f16 0%,#1a4a2b 100%)","--panel":"#13261b","--panel2":"#1c3326","--line":"#2c4a38","--text":"#f3faf4","--dim":"#a9c9b4","--accent":"#d9b75a","--good":"#74c4a0","--warn":"#ffcf5c","--bad":"#ff7a7a","--hero":"linear-gradient(135deg,#1e5631,#15402a 55%,#7a5a12)"}},
+  white:{name:"White",light:true,vars:{"--bg":"#ffffff","--appbg":"#ffffff","--panel":"#f5f7fc","--panel2":"#eaeef7","--line":"#dfe4ef","--text":"#1a2036","--dim":"#5c6688","--accent":"#3d8bff","--good":"#2bbf87","--warn":"#f5b301","--bad":"#f26d85","--hero":"linear-gradient(135deg,#3a5bd6,#6a3fb0 60%,#2a7bd6)"}},
+  daylight:{name:"Daylight",light:true,vars:{"--bg":"#f4f6fb","--appbg":"linear-gradient(180deg,#eef2fa 0%,#dce5f4 100%)","--panel":"#fbfcfe","--panel2":"#eef1f8","--line":"#dde2ef","--text":"#1a2036","--dim":"#5c6688","--accent":"#4a90ff","--good":"#2bbf87","--warn":"#f5b301","--bad":"#f26d85","--hero":"linear-gradient(135deg,#3a5bd6,#6a3fb0 60%,#2a7bd6)"}},
+  sky:{name:"Sky",light:true,vars:{"--bg":"#eef4fb","--appbg":"linear-gradient(180deg,#edf4f9 0%,#d8e8f2 100%)","--panel":"#fbfdfe","--panel2":"#e3edf8","--line":"#d2e0f0","--text":"#17283b","--dim":"#5a7088","--accent":"#2ea1ff","--good":"#20bf8f","--warn":"#f2a200","--bad":"#ff5470","--hero":"linear-gradient(135deg,#2ea1ff,#5aa0ff 60%,#1f7bd6)"}},
+  blossom:{name:"Blossom",light:true,vars:{"--bg":"#fdeef2","--appbg":"linear-gradient(180deg,#faf0f3 0%,#efdde5 100%)","--panel":"#fffbfc","--panel2":"#fbe9ef","--line":"#f3d6e0","--text":"#3a1f2b","--dim":"#9a6b7c","--accent":"#ff6fa5","--good":"#2bbf87","--warn":"#f5b301","--bad":"#f2566f","--hero":"linear-gradient(135deg,#ff8fb5,#c86fd0 60%,#ff7a9e)"}},
+  mint:{name:"Mint",light:true,vars:{"--bg":"#eafaf1","--appbg":"linear-gradient(180deg,#eef7f2 0%,#d8ebe1 100%)","--panel":"#fbfdfc","--panel2":"#e3f5ec","--line":"#cfe9db","--text":"#16302a","--dim":"#5c8575","--accent":"#1fb98a","--good":"#20bf8f","--warn":"#f2a200","--bad":"#ff5a76","--hero":"linear-gradient(135deg,#2bc79a,#3aa0c0 60%,#2bbf8a)"}},
+  sunny:{name:"Sunny",light:true,vars:{"--bg":"#fff8e6","--appbg":"linear-gradient(180deg,#fbf6ea 0%,#f0e6cc 100%)","--panel":"#fefcf7","--panel2":"#fbf1d6","--line":"#efe2bd","--text":"#3a2f14","--dim":"#8a7a4c","--accent":"#dfa22e","--good":"#2bbf87","--warn":"#f2a200","--bad":"#f2566f","--hero":"linear-gradient(135deg,#ffb01f,#ff8f3a 60%,#ffc53a)"}},
+  lavender:{name:"Lavender",light:true,vars:{"--bg":"#f3eefc","--appbg":"linear-gradient(180deg,#f3f0f9 0%,#e3daf0 100%)","--panel":"#fcfbfe","--panel2":"#ece3fb","--line":"#ddd0f2","--text":"#2a2340","--dim":"#776a9a","--accent":"#8a6bff","--good":"#2bbf87","--warn":"#f5b301","--bad":"#f2566f","--hero":"linear-gradient(135deg,#8a6bff,#b06ad0 60%,#7a7bff)"}},
+  peachsky:{name:"Peach Sky",light:true,vars:{"--bg":"#fdeef0","--appbg":"linear-gradient(160deg,#f9eadf 0%,#f6e3e8 45%,#e2e9f4 100%)","--panel":"#fefcfc","--panel2":"#f3edf2","--line":"#e7dee6","--text":"#2e2630","--dim":"#716775","--accent":"#ff7a8a","--good":"#2bbf87","--warn":"#f2a200","--bad":"#f2566f","--hero":"linear-gradient(135deg,#ff9f8a,#ff8fb5 55%,#8fb5ff)"}},
+  cottoncandy:{name:"Cotton Candy",light:true,vars:{"--bg":"#fbeefb","--appbg":"linear-gradient(160deg,#f6e4ee 0%,#e9e2f4 50%,#e0eaf4 100%)","--panel":"#fdfcfe","--panel2":"#f2edf7","--line":"#e5dded","--text":"#2a2636","--dim":"#6c6682","--accent":"#c86fd0","--good":"#2bbf87","--warn":"#f2a200","--bad":"#f2566f","--hero":"linear-gradient(135deg,#ff8fc8,#b58fe0 55%,#8fb5ff)"}},
+  citrus:{name:"Citrus",light:true,vars:{"--bg":"#fff6ec","--appbg":"linear-gradient(160deg,#f9f0d8 0%,#f8e6dc 50%,#f5e0e6 100%)","--panel":"#fefcf9","--panel2":"#f6efe8","--line":"#ebe1d7","--text":"#352c22","--dim":"#7d7163","--accent":"#f2954a","--good":"#2bbf87","--warn":"#f2a200","--bad":"#f2566f","--hero":"linear-gradient(135deg,#ffc53a,#ff9f6e 55%,#ff8fb5)"}},
+  seafoam:{name:"Seafoam",light:true,vars:{"--bg":"#ecf7f3","--appbg":"linear-gradient(160deg,#e1f1e9 0%,#ddecf0 55%,#e0e7f4 100%)","--panel":"#fbfdfd","--panel2":"#ebf2f1","--line":"#dae7e5","--text":"#20302e","--dim":"#627571","--accent":"#1fb6a0","--good":"#20bf8f","--warn":"#f2a200","--bad":"#ff5a76","--hero":"linear-gradient(135deg,#2bc79a,#3aa0c0 55%,#6a8fe0)"}}
 };
 function applyTheme(id){
   var t=THEMES[id]||THEMES.midnight;
@@ -608,6 +612,10 @@ function allowanceStr(pid){
 
 /* events occurring on a given date (handles recurrence) */
 var gcalCache=[];
+var gcalNames=(function(){try{return JSON.parse(localStorage.getItem("familyHub.gcalNames")||"[]");}catch(e){return [];}})();
+function setGcalNames(list){var seen={},out=[];(list||[]).forEach(function(n){if(n&&!seen[n]){seen[n]=1;out.push(n);}});gcalNames=out;try{localStorage.setItem("familyHub.gcalNames",JSON.stringify(out));}catch(e){}}
+/* null = show all calendars on this device; array = only those calendar names */
+function gcalVisible(ev){var sh=state.settings.gcalShow;if(!sh)return true;return sh.indexOf(ev.source)>=0;}
 function eventsOn(dateStr){
   var d=parseDate(dateStr),out=[];
   state.events.forEach(function(ev){
@@ -619,49 +627,41 @@ function eventsOn(dateStr){
     else {occurs=ev.date===dateStr;}
     if(occurs)out.push(ev);
   });
-  gcalCache.forEach(function(ev){if(ev.date===dateStr)out.push(ev);});
+  gcalCache.forEach(function(ev){if(ev.date===dateStr&&gcalVisible(ev))out.push(ev);});
   out.sort(function(a,b){return (a.allDay?"" :a.start||"").localeCompare(b.allDay?"":b.start||"");});
   return out;
 }
 function evColor(ev){return ev.color||personColor(ev.personId);}
 function evWho(ev){return ev.readOnly?ev.source:personName(ev.personId);}
+function colorForCal(name){name=name||"Calendar";var h=0;for(var i=0;i<name.length;i++)h=(h*31+name.charCodeAt(i))>>>0;return PALETTE[h%PALETTE.length];}
+function colorForName(name){return colorForCal(name);}
 function fetchGcal(report){
-  var key=state.settings.gcalKey||state.settings.driveApiKey;
-  var cals=state.settings.gcals||[];
+  var s=state.settings;
   var out=report?$("#g_result"):null;
-  if(!key||cals.length===0){gcalCache=[];if(out)out.textContent="Add a Google API key and at least one calendar ID below.";return Promise.resolve([]);}
-  var now=new Date();
-  var tMin=new Date(now.getFullYear(),now.getMonth()-1,1).toISOString();
-  var tMax=new Date(now.getFullYear(),now.getMonth()+3,1).toISOString();
-  var all=[],errs=[];
-  var jobs=cals.map(function(c){
-    var url="https://www.googleapis.com/calendar/v3/calendars/"+encodeURIComponent(c.calId)+
-      "/events?key="+encodeURIComponent(key)+"&singleEvents=true&orderBy=startTime&maxResults=2500"+
-      "&timeMin="+encodeURIComponent(tMin)+"&timeMax="+encodeURIComponent(tMax);
-    return fetch(url).then(function(r){return r.json();}).then(function(j){
-      if(j.error){errs.push((c.label||c.calId)+": "+(j.error.message||"error"));return;}
-      (j.items||[]).forEach(function(it){
-        if(it.status==="cancelled")return;
-        var allDay=!!(it.start&&it.start.date),dateStr,start="";
-        if(allDay){dateStr=it.start.date;}
-        else if(it.start&&it.start.dateTime){var dt=new Date(it.start.dateTime);dateStr=fmtDate(dt);start=dt.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"});}
-        else return;
-        all.push({id:"g_"+(it.id||uid()),title:it.summary||"(busy)",date:dateStr,allDay:allDay,start:start,color:c.color||"#8892b8",readOnly:true,source:c.label||"Google"});
-      });
-    }).catch(function(){errs.push((c.label||c.calId)+": network blocked");});
-  });
-  return Promise.all(jobs).then(function(){
-    gcalCache=all;
-    if(out)out.innerHTML=errs.length?'<span style="color:var(--bad)">'+esc(errs.join("; "))+'</span>':'<span style="color:var(--good)">Synced '+all.length+' event(s) from Google Calendar.</span>';
-    render();return all;
-  });
+    var gurl=s.sync&&s.sync.gasUrl;
+    if(!gurl){gcalCache=[];if(out)out.textContent="Your calendar comes through your Google Script \u2014 set up Cloud Sync first.";return Promise.resolve([]);}
+    var pu=gurl+(gurl.indexOf("?")>=0?"&":"?")+"cal=1&days="+(+s.gcalDays||90)+(s.gcalToken?"&token="+encodeURIComponent(s.gcalToken):"");
+    if(out)out.textContent="Syncing privately\u2026";
+    return fetch(pu).then(function(r){return r.json();}).then(function(j){
+      if(j&&j.error){gcalCache=[];if(out)out.innerHTML='<span style="color:var(--bad)">'+esc(j.error)+'</span>';render();return [];}
+      var evs=(j&&j.events)||[];
+      gcalCache=evs.map(function(ev){return {id:"g_"+uid(),title:ev.title||"(busy)",date:ev.date,allDay:!!ev.allDay,start:ev.start||"",color:colorForCal(ev.cal),readOnly:true,source:ev.cal||"Google"};});
+      var names=(j&&j.cals)||[];gcalCache.forEach(function(ev){names.push(ev.source);});setGcalNames(names);
+      if(out)out.innerHTML='<span style="color:var(--good)">Synced '+gcalCache.length+' event(s) privately from your own calendars.</span>';
+      render();return gcalCache;
+    }).catch(function(){gcalCache=[];if(out)out.innerHTML='<span style="color:var(--bad)">Could not reach your Google Script. Check it is deployed and the URL is correct.</span>';render();return [];});
 }
 
 /* chores due on a date for a weekday */
 function choresOn(dateStr){
-  var dow=parseDate(dateStr).getDay();
-  return state.chores.filter(function(c){return !c.days||c.days.length===0||c.days.indexOf(dow)>=0;});
+  return state.chores.filter(function(c){return choreDue(c,dateStr);});
 }
+/* chore frequency: daily, once a week (any day, Sun–Sat), or set days */
+function choreFreq(c){return c.freq||((!c.days||!c.days.length||c.days.length===7)?"daily":"days");}
+function weekKeys(ds){var d=parseDate(ds);d.setDate(d.getDate()-d.getDay());var out=[];for(var i=0;i<7;i++){var x=new Date(d);x.setDate(d.getDate()+i);out.push(fmtDate(x));}return out;}
+function choreDoneKey(c,ds,open){var m=open?(c.doneBy||{}):(c.done||{});if(choreFreq(c)!=="weekly")return m[ds]?ds:null;var ks=weekKeys(ds);for(var i=0;i<ks.length;i++)if(m[ks[i]])return ks[i];return null;}
+function choreDue(c,ds){if(choreFreq(c)!=="days")return true;return c.days.indexOf(parseDate(ds).getDay())>=0;}
+function choreLabel(c){var f=choreFreq(c);if(f==="daily")return "Every day";if(f==="weekly")return "Once a week";return c.days.map(function(d){return DOW[d];}).join(" ");}
 
 /* ---------- rendering ---------- */
 var current="dash";
@@ -697,11 +697,13 @@ var ICON_TEXT='<svg '+SVGA+'><path d="M4 7V4h16v3M9 20h6M12 4v16"/></svg>';
 var ICON_ERASER='<svg '+SVGA+'><path d="M19 20H8.5L3.6 15.1a1.5 1.5 0 0 1 0-2.1L13 3.5a1.5 1.5 0 0 1 2.1 0l4.9 4.9a1.5 1.5 0 0 1 0 2.1L11 20"/><path d="M8.5 15.5 14 10"/></svg>';
 var ICON_TRASH='<svg '+SVGA+'><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>';
 var ICON_EXPAND='<svg '+SVGA+'><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
+var ICON_LOCK='<svg '+SVGA+'><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+var ICON_UNLOCK='<svg '+SVGA+'><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>';
 var ICON_UNDO='<svg '+SVGA+'><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-5"/></svg>';
 var ICON_HOME='<svg '+SVGA+'><path d="M3 11 12 4l9 7"/><path d="M5 10.5V20h14v-9.5"/><rect x="8.1" y="11.6" width="3.2" height="3.2" rx="0.7" fill="currentColor" stroke="none"/><rect x="12.7" y="11.6" width="3.2" height="3.2" rx="0.7" fill="currentColor" stroke="none"/><rect x="8.1" y="15.8" width="3.2" height="3.2" rx="0.7" fill="currentColor" stroke="none"/><rect x="12.7" y="15.8" width="3.2" height="3.2" rx="0.7" fill="currentColor" stroke="none"/></svg>';
 var ICON_SETTINGS='<svg '+SVGA+'><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z"/></svg>';
 var ICON_STAR='<svg '+SVGA+'><path d="m12 3 2.9 5.9 6.1.9-4.5 4.4 1 6.1-5.5-2.9-5.5 2.9 1-6.1L3 9.8l6.1-.9z"/></svg>';
-var ICON_MEALS='<svg '+SVGA+'><path d="M4 3v6a3 3 0 0 0 6 0V3M7 3v18M17 3c-2 0-3 2-3 6s1 5 3 5v7"/></svg>';
+var ICON_MEALS='<svg '+SVGA+'><path d="M4 3v6a3 3 0 0 0 6 0V3M7 3v18M20 15V3a4 4 0 0 0-4 4v6a2 2 0 0 0 2 2h2Zm0 0v6"/></svg>';
 var TABS=[
   ["dash","Home",ICON_HOME],
   ["cal","Calendar","<svg "+SVGA+'><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>'],
@@ -834,14 +836,23 @@ function buildSection(key,ts){
       holder.appendChild(col);
     }else{
       var wbCard=el("div","card");
-      var prev=el("div");prev.style.cssText="background:#fff;border-radius:12px;height:140px;overflow:hidden;display:flex;align-items:center;justify-content:center";
-      if(state.whiteboard){var img=el("img");img.src=state.whiteboard;img.style.cssText="width:100%;height:100%;object-fit:contain";prev.appendChild(img);}
+      var prev=el("div");prev.style.cssText="background:#fff;border-radius:12px;min-height:180px;overflow:hidden;display:flex;align-items:center;justify-content:center";
+      var hasSt=(state.stickies||[]).length>0;
+      if(state.whiteboard||hasSt){
+        var inner=el("div");inner.style.cssText="position:relative;width:100%;aspect-ratio:1/0.56";
+        if(state.whiteboard){var img=el("img");img.src=state.whiteboard;img.style.cssText="position:absolute;inset:0;width:100%;height:100%;object-fit:fill";inner.appendChild(img);}
+        var pl=el("div");pl.style.cssText="position:absolute;inset:0;pointer-events:none";inner.appendChild(pl);
+        prev.appendChild(inner);
+        setTimeout(function(){renderStickies(pl,inner.clientWidth||320,false);},0);
+      }
       else prev.appendChild(el("div","mini","Nothing drawn yet"));
+      prev.style.cursor="pointer";prev.onclick=function(){switchView("board");};
       wbCard.appendChild(prev);
       var row=el("div","row");row.style.marginTop="8px";
       var exp=el("button","btn primary sm");exp.innerHTML=ICON_BRUSH+"Draw here";exp.onclick=function(){wbExpanded=true;renderDash();};
       var open=el("button","btn sm");open.innerHTML=ICON_EXPAND+"Full screen";open.onclick=function(){switchView("board");};
-      row.appendChild(exp);row.appendChild(open);
+      var addSt=el("button","btn sm");addSt.innerHTML=ICON_STICKY+"Sticky";addSt.onclick=function(){addStickySomewhere(function(){renderDash();});};
+      row.appendChild(exp);row.appendChild(addSt);row.appendChild(open);
       wbCard.appendChild(row);
       holder.appendChild(wbCard);
     }
@@ -866,7 +877,7 @@ function buildSection(key,ts){
       var oc=el("div","kidcard");
       oc.appendChild(el("div","kh",'<div class="av" style="background:#8892b8">★</div><div><div class="kn">Up for grabs</div><div class="kc">any kid can claim</div></div>'));
       openCh.forEach(function(c){
-        var by=c.doneBy&&c.doneBy[ts];
+        var by=(function(k){return k?c.doneBy[k]:null;})(choreDoneKey(c,ts,true));
         var row=el("div","crow"+(by?" done":""));
         row.innerHTML='<div class="chk">'+(by?"✓":"")+'</div><div class="ct">'+esc(c.title)+(by?' <span class="mini">'+esc(personName(by))+'</span>':'')+'</div><div class="cs">+'+(+c.stars||0)+'⭐</div>';
         row.querySelector(".chk").onclick=function(){claimOpenChore(c.id,ts);};
@@ -876,12 +887,13 @@ function buildSection(key,ts){
     }
     state.people.forEach(function(p){
       var mine=choresOn(ts).filter(function(c){return c.personId===p.id;});
-      var done=mine.filter(function(c){return c.done&&c.done[ts];}).length;
+      if(isParent(p)&&!state.chores.some(function(c){return c.personId===p.id;}))return;
+      var done=mine.filter(function(c){return !!choreDoneKey(c,ts);}).length;
       var card=el("div","kidcard");
       card.appendChild(el("div","kh",'<div class="av" style="background:'+p.color+'">'+esc((p.name||"?").charAt(0).toUpperCase())+'</div><div><div class="kn">'+esc(p.name)+'</div><div class="kc">✓ '+done+'/'+mine.length+' · ⭐ '+starBalance(p.id)+'</div></div>'));
       if(mine.length===0)card.appendChild(el("div","empty-mini","No chores today 🎉"));
       mine.forEach(function(c){
-        var d=c.done&&c.done[ts];
+        var d=!!choreDoneKey(c,ts);
         var row=el("div","crow"+(d?" done":""));
         row.innerHTML='<div class="chk">'+(d?"✓":"")+'</div><div class="ct">'+esc(c.title)+'</div><div class="cs">+'+(+c.stars||0)+'⭐</div>';
         row.querySelector(".chk").onclick=function(){toggleChore(c.id,ts);};
@@ -933,7 +945,7 @@ function renderCal(){
   var leg=el("div","legend");
   state.people.forEach(function(p){leg.appendChild(el("span","chip",'<span class="dot" style="background:'+p.color+'"></span>'+esc(p.name)));});
   leg.appendChild(el("span","chip",'<span class="dot" style="background:#8892b8"></span>Family'));
-  (state.settings.gcals||[]).forEach(function(c){leg.appendChild(el("span","chip",'<span class="dot" style="background:'+(c.color||"#8892b8")+'"></span>'+esc(c.label||"Google")));});
+  {var seen={};gcalCache.forEach(function(ev){var n=ev.source||"Google";if(!seen[n]&&gcalVisible(ev)){seen[n]=1;leg.appendChild(el("span","chip",'<span class="dot" style="background:'+(ev.color||"#8892b8")+'"></span>'+esc(n)));}});}
   v.appendChild(leg);
 
   if(calMode==="month")renderMonth(v,title);else if(calMode==="week")renderWeek(v,title);else renderDay(v,title);
@@ -1068,6 +1080,95 @@ function countdownModal(c){
 }
 
 /* ----- Whiteboard ----- */
+/* ---------- sticky notes (live on top of the whiteboard drawing) ---------- */
+var ICON_STICKY='<svg '+SVGA+'><path d="M4 4h16v11l-5 5H4z"/><path d="M20 15h-5v5"/></svg>';
+var STICKY_COLORS=["#ffe066","#ffb3c7","#b8f2c9","#a5d8ff","#d0bfff","#ffc999"];
+function stickyColor(n){return n.color||personColor(n.personId)||"#ffe066";}
+function stickyInk(hex){
+  var h=(hex||"#ffe066").replace("#","");if(h.length===3)h=h.replace(/(.)/g,"$1$1");
+  var r=parseInt(h.substr(0,2),16),g=parseInt(h.substr(2,2),16),b=parseInt(h.substr(4,2),16);
+  return (0.299*r+0.587*g+0.114*b)>140?"#1a1f36":"#ffffff";
+}
+function stickyTilt(id){var h=0;for(var i=0;i<id.length;i++)h=(h*31+id.charCodeAt(i))>>>0;return ((h%7)-3)*0.7;}
+function stickyModal(existing,at,after){
+  var people=state.people||[];
+  var me=existing?existing.personId:(personById(state.settings.boardMe)?state.settings.boardMe:(people[0]&&people[0].id));
+  var col=existing?(existing.color||null):null;  // null = follow the person's colour
+  openModal(existing?"Edit sticky note":"New sticky note",
+    '<textarea class="in" id="st_text" rows="4" maxlength="240" placeholder="Write a note…" style="resize:vertical">'+esc(existing?existing.text:"")+'</textarea>'+
+    '<label class="fld">From</label><div class="row" id="st_who" style="gap:6px"></div>'+
+    '<label class="fld">Colour</label><div class="row" id="st_col" style="gap:8px;align-items:center"></div>'+
+    '<div id="st_prev" style="margin-top:14px"></div>',
+    function(){
+      var t=$("#st_text").value.trim();if(!t){closeModal();return;}
+      state.stickies=state.stickies||[];
+      if(existing){existing.text=t;existing.personId=me;existing.color=col;}
+      else state.stickies.push({id:uid(),text:t,personId:me,color:col,x:at.x,y:at.y,at:Date.now()});
+      state.settings.boardMe=me;save();closeModal();if(after)after();
+    },
+    existing?function(){state.stickies=(state.stickies||[]).filter(function(n){return n.id!==existing.id;});save();closeModal();if(after)after();}:null);
+  if(!existing)setTimeout(function(){var b=document.querySelectorAll("#modal .actions .btn.primary");if(b.length)b[b.length-1].textContent="Add";},0);
+  function drawWho(){
+    var w=$("#st_who");w.innerHTML="";
+    people.forEach(function(p){
+      var b=el("button","btn sm"+(p.id===me?" primary":""));
+      b.innerHTML='<span class="dot" style="background:'+p.color+';display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;box-shadow:0 0 0 2px var(--panel)"></span>'+esc(p.name);
+      b.onclick=function(){me=p.id;drawWho();drawCol();};w.appendChild(b);
+    });
+  }
+  function drawCol(){
+    var c=$("#st_col");c.innerHTML="";
+    var auto=el("button","btn sm"+(col?"":" primary"));auto.innerHTML='<span style="display:inline-block;width:14px;height:14px;border-radius:4px;background:'+(personColor(me)||"#ffe066")+';margin-right:8px;vertical-align:-2px;box-shadow:0 0 0 2px var(--panel)"></span>Default';
+    auto.onclick=function(){col=null;drawCol();};c.appendChild(auto);
+    STICKY_COLORS.forEach(function(h){
+      var s=el("button");s.style.cssText="width:30px;height:30px;border-radius:8px;background:"+h+";border:3px solid "+(col===h?"var(--accent)":"transparent");
+      s.onclick=function(){col=h;drawCol();};c.appendChild(s);
+    });
+    var bg=col||personColor(me)||"#ffe066",nm=personName(me);
+    $("#st_prev").innerHTML='<div style="background:'+bg+';color:'+stickyInk(bg)+';border-radius:6px;padding:10px 12px 8px;max-width:220px;box-shadow:0 6px 14px rgba(0,0,0,.25)"><div style="min-height:24px;font-weight:600">'+esc(($("#st_text").value||"Preview").slice(0,60))+'</div><div style="font-size:.72rem;font-weight:700;opacity:.75;margin-top:6px">'+esc(nm)+'</div></div>';
+  }
+  drawWho();drawCol();
+  setTimeout(function(){var t=document.getElementById("st_text");if(t){t.focus();t.oninput=drawCol;}},60);
+}
+/* draw the notes into a layer over a board that is boardW px wide */
+function renderStickies(layer,boardW,interactive,refresh){
+  layer.innerHTML="";
+  var fs=Math.max(interactive?11:8,Math.min(19,boardW*0.018));
+  var wPx=interactive?Math.max(110,Math.min(220,boardW*0.2)):boardW*0.2;
+  var wFrac=Math.min(0.9,wPx/boardW);
+  (state.stickies||[]).forEach(function(n){
+    var bg=stickyColor(n),d=el("div");
+    var x=Math.max(0,Math.min(n.x,1-wFrac)),y=Math.max(0,Math.min(n.y,0.92));
+    d.style.cssText="position:absolute;left:"+(x*100)+"%;top:"+(y*100)+"%;width:"+wPx+"px;background:"+bg+";color:"+stickyInk(bg)+
+      ";border-radius:"+(interactive?6:3)+"px;padding:"+(fs*0.6)+"px "+(fs*0.7)+"px "+(fs*0.45)+"px;font-size:"+fs+"px;line-height:1.3;box-shadow:0 "+(fs*0.3)+"px "+(fs*0.8)+"px rgba(0,0,0,.22);"+
+      "transform:rotate("+stickyTilt(n.id)+"deg);pointer-events:"+(interactive?"auto":"none")+";touch-action:none;user-select:none;-webkit-user-select:none;cursor:"+(interactive?"grab":"default")+";box-sizing:border-box";
+    d.innerHTML='<div style="font-weight:600;white-space:pre-wrap;word-break:break-word;min-height:'+(fs*1.3)+'px">'+esc(n.text)+'</div>'+
+      '<div style="font-size:.68em;font-weight:700;opacity:.75;margin-top:'+(fs*0.4)+'px;text-align:left">'+esc(personName(n.personId))+'</div>';
+    if(interactive){
+      var sx=0,sy=0,ox=0,oy=0,moved=false,down=false;
+      d.addEventListener("pointerdown",function(e){e.preventDefault();e.stopPropagation();down=true;moved=false;sx=e.clientX;sy=e.clientY;ox=x;oy=y;try{d.setPointerCapture(e.pointerId);}catch(_){}d.style.cursor="grabbing";d.style.zIndex=5;});
+      d.addEventListener("pointermove",function(e){
+        if(!down)return;var dx=e.clientX-sx,dy=e.clientY-sy;
+        if(!moved&&Math.abs(dx)+Math.abs(dy)<6)return;moved=true;
+        var r=layer.getBoundingClientRect();
+        x=Math.max(0,Math.min(1-wFrac,ox+dx/r.width));y=Math.max(0,Math.min(0.92,oy+dy/r.height));
+        d.style.left=(x*100)+"%";d.style.top=(y*100)+"%";
+      });
+      d.addEventListener("pointerup",function(e){
+        if(!down)return;down=false;d.style.cursor="grab";d.style.zIndex="";
+        if(moved){n.x=x;n.y=y;save();}
+        else stickyModal(n,null,refresh);
+      });
+      d.addEventListener("pointercancel",function(){down=false;});
+    }
+    layer.appendChild(d);
+  });
+}
+function addStickySomewhere(after){
+  var n=(state.stickies||[]).length;
+  stickyModal(null,{x:0.06+((n*0.17)%0.66),y:0.08+((n*0.23)%0.55)},after);
+}
+
 function renderBoard(){
   var v=$("#view-board");v.innerHTML="";
   var head=el("div","sec-head");head.innerHTML='<h2 style="margin:0;display:flex;align-items:center;gap:9px"><span class="ic">'+ICONS.whiteboard+'</span>Family Whiteboard</h2>';
@@ -1081,7 +1182,7 @@ function makeBoard(v){
   var bar=el("div","paint-bar");
   // tools
   var tg=el("div","grp"),toolBtns={};
-  [["brush",ICON_BRUSH,"Brush"],["text",ICON_TEXT,"Text"],["eraser",ICON_ERASER,"Eraser"]].forEach(function(td){
+  [["brush",ICON_BRUSH,"Brush"],["text",ICON_TEXT,"Text"],["sticky",ICON_STICKY,"Sticky note"],["eraser",ICON_ERASER,"Eraser"]].forEach(function(td){
     var b=el("button","ptool"+(tool.v===td[0]?" active":""));b.innerHTML=td[1];b.title=td[2];
     b.onclick=function(){tool.v=td[0];for(var k in toolBtns)toolBtns[k].classList.remove("active");b.classList.add("active");};
     toolBtns[td[0]]=b;tg.appendChild(b);
@@ -1110,11 +1211,14 @@ function makeBoard(v){
   bar.appendChild(undoBtn);bar.appendChild(clr);
   v.appendChild(bar);
 
-  var wrap=el("div");wrap.style.cssText="background:#fff;border-radius:16px;overflow:hidden;touch-action:none";
+  var wrap=el("div");wrap.style.cssText="position:relative;background:#fff;border-radius:16px;overflow:hidden;touch-action:none";
   var canvas=document.createElement("canvas");
   canvas.style.cssText="width:100%;display:block;touch-action:none;background:#fff";
-  wrap.appendChild(canvas);v.appendChild(wrap);
-  v.appendChild(el("div","hint","Draw or add text with a finger or stylus — switch with Draw / Text above. In Text mode, tap where you want the words. Saves automatically and shows on the Home screen."));
+  wrap.appendChild(canvas);
+  var stLayer=el("div");stLayer.style.cssText="position:absolute;inset:0;pointer-events:none";
+  wrap.appendChild(stLayer);v.appendChild(wrap);
+  function drawStickies(){renderStickies(stLayer,wrap.clientWidth||800,true,drawStickies);}
+  v.appendChild(el("div","hint","Draw, add text, or add a <b>sticky note</b> with the tools above. In Text or Sticky mode, tap where you want it. Drag a sticky to move it; tap it to edit or delete. Saves automatically and shows on the Home screen."));
 
   var ctx=canvas.getContext("2d");
   // size canvas to container width, fixed aspect
@@ -1122,6 +1226,7 @@ function makeBoard(v){
   canvas.width=w;canvas.height=h;
   ctx.fillStyle="#fff";ctx.fillRect(0,0,w,h);
   if(state.whiteboard){var im=new Image();im.onload=function(){ctx.drawImage(im,0,0,w,h);};im.src=state.whiteboard;}
+  drawStickies();
 
   var drawing=false,lastX=0,lastY=0;
   function sc(){return canvas.width/(wrap.clientWidth||w);}
@@ -1129,7 +1234,8 @@ function makeBoard(v){
   function penSize(){return (tool.v==="eraser"?Math.max(18,curSize.v*4):curSize.v)*sc();}
   function pushUndo(){try{undoStack.push(canvas.toDataURL());if(undoStack.length>20)undoStack.shift();}catch(e){}}
   function pos(e){var r=canvas.getBoundingClientRect();var t=e.touches?e.touches[0]:e;var sx=canvas.width/r.width,sy=canvas.height/r.height;return {x:(t.clientX-r.left)*sx,y:(t.clientY-r.top)*sy};}
-  function start(e){e.preventDefault();var p=pos(e);if(tool.v==="text"){openTextAt(p);return;}pushUndo();drawing=true;lastX=p.x;lastY=p.y;dot(p.x,p.y);}
+  function start(e){e.preventDefault();var p=pos(e);if(tool.v==="text"){openTextAt(p);return;}
+    if(tool.v==="sticky"){stickyModal(null,{x:p.x/canvas.width,y:p.y/canvas.height},function(){drawStickies();tool.v="brush";for(var k in toolBtns)toolBtns[k].classList.remove("active");toolBtns.brush.classList.add("active");});return;}pushUndo();drawing=true;lastX=p.x;lastY=p.y;dot(p.x,p.y);}
   function openTextAt(p){
     openModal("Add text",
       '<label class="fld">Text</label><input class="in" id="wb_text" placeholder="Type here">'+
@@ -1152,7 +1258,7 @@ function makeBoard(v){
   undoBtn.onclick=function(){if(!undoStack.length)return;var d=undoStack.pop();var im2=new Image();im2.onload=function(){ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(im2,0,0,canvas.width,canvas.height);persistBoard(canvas);};im2.src=d;};
   canvas.addEventListener("mousedown",start);canvas.addEventListener("mousemove",move);window.addEventListener("mouseup",end);
   canvas.addEventListener("touchstart",start,{passive:false});canvas.addEventListener("touchmove",move,{passive:false});canvas.addEventListener("touchend",end);
-  clr.onclick=function(){confirmModal("Clear the whole whiteboard?",function(){pushUndo();ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);state.whiteboard=null;save();});};
+  clr.onclick=function(){confirmModal("Clear the whole whiteboard, including sticky notes?",function(){pushUndo();ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);state.whiteboard=null;state.stickies=[];save();drawStickies();});};
 }
 function persistBoard(canvas){
   try{state.whiteboard=canvas.toDataURL("image/png");save();}catch(e){}
@@ -1163,21 +1269,22 @@ function renderChores(){
   var v=$("#view-chores");v.innerHTML="";
   var pm=parentMode();
   var head=el("div","flex-between");head.innerHTML='<h2 class="sec" style="margin:0">Chores & Routines</h2>';
-  if(pm){var add=el("button","btn primary sm","+ Chore");add.onclick=function(){choreModal();};head.appendChild(add);}
+  if(pm){var hb=el("div","row");hb.style.cssText="gap:8px;margin-left:auto";var starter=el("button","btn sm","Starter set");starter.onclick=function(){choreStarterModal();};var add=el("button","btn primary sm","+ Chore");add.onclick=function(){choreModal();};hb.appendChild(starter);hb.appendChild(add);head.appendChild(hb);}
   var ptb=parentToggleBtn();if(ptb)head.appendChild(ptb);
   v.appendChild(head);
-  v.appendChild(el("div","hint","Tap a chore to check it off for today. Stars add to that person's balance in Rewards."+(pm?"":" Tap 🔒 Parent mode to add or edit chores.")));
+  v.appendChild(el("div","hint","The chore week starts fresh every Sunday. Daily and set-day chores reset each morning; once-a-week chores stay checked until Sunday. Tap a chore to check it off for today. Stars add to that person's balance in Rewards."+(pm?"":" Tap 🔒 Parent mode to add or edit chores.")));
   var ts=todayStr();
   state.people.forEach(function(p){
     var mine=state.chores.filter(function(c){return c.personId===p.id;});
+    if(isParent(p)&&!mine.length)return;
     var card=el("div","card");
     card.innerHTML='<div class="person-head"><span class="dot" style="background:'+p.color+'"></span><span class="name">'+esc(p.name)+'</span><span class="stars">⭐ '+starBalance(p.id)+'</span></div>';
     if(mine.length===0)card.appendChild(el("div","mini","No chores yet."));
     mine.forEach(function(c){
-      var dueToday=!c.days||c.days.length===0||c.days.indexOf(parseDate(ts).getDay())>=0;
-      var done=c.done&&c.done[ts];
+      var dueToday=choreDue(c,ts);
+      var done=!!choreDoneKey(c,ts);
       var it=el("div","item"+(done?" done":""));
-      var daysLbl=(!c.days||c.days.length===0||c.days.length===7)?"Every day":c.days.map(function(d){return DOW[d];}).join(" ");
+      var daysLbl=choreLabel(c);
       it.innerHTML='<div class="chk">'+(done?"✓":"")+'</div><div class="txt"><div>'+esc(c.title)+(dueToday?"":' <span class="mini">(not today)</span>')+'</div><div class="mini">'+esc(daysLbl)+' · +'+(+c.stars||0)+'⭐</div></div>'+(pm?'<span class="x">✎</span>':'');
       it.querySelector(".chk").onclick=function(e){e.stopPropagation();toggleChore(c.id,ts);};
       if(pm)it.querySelector(".x").onclick=function(e){e.stopPropagation();choreModal(c);};
@@ -1189,10 +1296,11 @@ function renderChores(){
   var opens=state.chores.filter(function(c){return c.personId==="open";});
   var ocard=el("div","card");
   ocard.innerHTML='<div class="person-head"><span class="dot" style="background:#8892b8"></span><span class="name">Up for grabs</span><span class="mini" style="margin-left:auto">any kid can claim</span></div>';
+  if(pm){var osb=el("button","btn sm","Starter set");osb.onclick=function(){choreStarterModal(true);};ocard.querySelector(".person-head").appendChild(osb);}
   if(opens.length===0)ocard.appendChild(el("div","mini","No open chores. Add a chore and set Who to \u201cAnyone (open)\u201d."));
   opens.forEach(function(c){
-    var by=c.doneBy&&c.doneBy[ts];
-    var daysLbl=(!c.days||c.days.length===0||c.days.length===7)?"Every day":c.days.map(function(d){return DOW[d];}).join(" ");
+    var by=(function(k){return k?c.doneBy[k]:null;})(choreDoneKey(c,ts,true));
+    var daysLbl=choreLabel(c);
     var it=el("div","item"+(by?" done":""));
     it.innerHTML='<div class="chk">'+(by?"✓":"")+'</div><div class="txt"><div>'+esc(c.title)+(by?' <span class="mini">'+esc(personName(by))+'</span>':'')+'</div><div class="mini">'+esc(daysLbl)+' · +'+(+c.stars||0)+'⭐</div></div>'+(pm?'<span class="x">✎</span>':'');
     it.querySelector(".chk").onclick=function(e){e.stopPropagation();claimOpenChore(c.id,ts);};
@@ -1201,20 +1309,37 @@ function renderChores(){
   });
   v.appendChild(ocard);
 }
+var CHORE_STARTERS=[["Make bed",[0,1,2,3,4,5,6],1],["Brush teeth morning & night",[0,1,2,3,4,5,6],1],["Set the table",[0,1,2,3,4,5,6],1],["Clear dishes after dinner",[0,1,2,3,4,5,6],1],["Homework / reading",[1,2,3,4,5],2],["Pack school bag",[0,1,2,3,4],1],["Feed the pet",[0,1,2,3,4,5,6],1],["Take out trash",[1,4],2],["Put away laundry",[2,5],2],["Tidy bedroom",[6],3],["Help with yard work",[6],3]];
+var CHORE_STARTERS_OPEN=[["Unload the dishwasher",[0,1,2,3,4,5,6],1],["Take out trash",[1,4],2],["Vacuum the living room",[3,6],2],["Fold laundry",[2,5],2],["Wipe the bathroom sink",[3],2],["Help with yard work",[6],3],["Wash the car",[6],3]];
+function choreStarterModal(openOnly){
+  var LIST=openOnly?CHORE_STARTERS_OPEN:CHORE_STARTERS;
+  function dl(d){return d.length===7?"Every day":d.map(function(i){return DOW[i];}).join(" ");}
+  var rows=LIST.map(function(s,i){return '<label style="display:flex;align-items:center;gap:10px;padding:8px 0"><input type="checkbox" class="cst" data-i="'+i+'" checked><span style="flex:1">'+esc(s[0])+'<span class="mini" style="display:block">'+esc(dl(s[1]))+'</span></span><span class="pill" style="background:var(--warn);color:#2a1e00">+'+s[2]+'⭐</span></label>';}).join("");
+  var ppl=state.people.map(function(p){return '<label style="display:flex;align-items:center;gap:10px;padding:6px 0"><input type="checkbox" class="csp" value="'+p.id+'"'+(isParent(p)?'':' checked')+'><span class="dot" style="background:'+p.color+'"></span><span>'+esc(p.name)+'</span></label>';}).join("")+'<label style="display:flex;align-items:center;gap:10px;padding:6px 0"><input type="checkbox" class="csp" value="open"><span class="dot" style="background:#8892b8"></span><span>Up for grabs</span></label>';
+  var intro=openOnly?'<div class="hint">Up-for-grabs chores any kid can claim. They come back every week, starting fresh each Sunday. You can edit days and stars afterward.</div><label class="fld">Chores</label>':'<div class="hint">These come back every week, starting fresh each Sunday. Tick what you want, then who gets them. You can edit days and stars afterward.</div><label class="fld">Give to</label>'+ppl+'<label class="fld">Chores</label>';
+  openModal(openOnly?"Starter up-for-grabs set":"Starter chore set",intro+rows,function(){
+    var who=[];if(openOnly)who=["open"];else document.querySelectorAll(".csp:checked").forEach(function(c){who.push(c.value);});
+    document.querySelectorAll(".cst:checked").forEach(function(c){var s=LIST[+c.getAttribute("data-i")];
+      var targets=who;
+      targets.forEach(function(pid){if(state.chores.some(function(x){return x.personId===pid&&x.title===s[0];}))return;state.chores.push({id:uid(),title:s[0],personId:pid,stars:s[2],days:s[1].slice(),done:{},doneBy:{}});});
+    });
+    save();closeModal();render();
+  },null);
+}
 function toggleChore(id,ds){
   state.chores=state.chores.map(function(c){
-    if(c.id===id){c.done=c.done||{};c.done[ds]=!c.done[ds];if(!c.done[ds])delete c.done[ds];}
+    if(c.id===id){c.done=c.done||{};var k=choreDoneKey(c,ds);if(k)delete c.done[k];else c.done[ds]=true;}
     return c;
   });
   save();render();
 }
 function claimOpenChore(id,ds){
   var c=state.chores.filter(function(x){return x.id===id;})[0];if(!c)return;
-  if(c.doneBy&&c.doneBy[ds]){ // already claimed -> unclaim
-    confirmModal("Un-claim this chore? The star credit will be removed.",function(){delete c.doneBy[ds];if(c.done)delete c.done[ds];save();render();});
+  var ok=choreDoneKey(c,ds,true);if(ok){ // already claimed -> unclaim
+    confirmModal("Un-claim this chore? The star credit will be removed.",function(){delete c.doneBy[ok];if(c.done)delete c.done[ok];save();render();});
     return;
   }
-  var opts=state.people.map(function(p){return '<button class="btn" data-p="'+p.id+'" style="flex:1;border-left:5px solid '+p.color+'">'+esc(p.name)+'</button>';}).join("");
+  var opts=kidsOnly().map(function(p){return '<button class="btn" data-p="'+p.id+'" style="flex:1;border-left:5px solid '+p.color+'">'+esc(p.name)+'</button>';}).join("");
   openModal("Who did it?",'<div class="hint">They get +'+(+c.stars||0)+'⭐</div><div class="row" id="claim_ppl" style="flex-direction:column;margin-top:12px">'+opts+'</div>',null,null);
   setTimeout(function(){document.querySelectorAll("#claim_ppl [data-p]").forEach(function(b){b.onclick=function(){c.done=c.done||{};c.doneBy=c.doneBy||{};c.done[ds]=true;c.doneBy[ds]=b.dataset.p;save();closeModal();render();};});},0);
 }
@@ -1228,16 +1353,26 @@ function choreModal(c){
     '<label class="fld">Chore</label><input class="in" id="c_title" value="'+esc(c.title||"")+'">'+
     '<label class="fld">Who</label><select class="in" id="c_who">'+opts+'</select>'+
     '<label class="fld">Stars</label><input class="in" type="number" min="0" id="c_stars" value="'+(c.stars!=null?c.stars:1)+'">'+
-    '<label class="fld">Days</label><div class="row" id="c_days">'+dayBtns+'</div>',
+    '<label class="fld">How often</label><div class="seg" id="c_freq"><button type="button" data-f="daily">Every day</button><button type="button" data-f="weekly">Once a week</button><button type="button" data-f="days">Certain days</button></div>'+
+    '<div class="hint" id="c_fhint" style="margin-top:8px"></div>'+
+    '<div id="c_dayswrap"><label class="fld">Days</label><div class="row" id="c_days">'+dayBtns+'</div></div>',
     function(){
       var sel=[];document.querySelectorAll("#c_days .dayb.primary").forEach(function(b){sel.push(+b.dataset.d);});
-      var o={id:c.id||uid(),title:$("#c_title").value.trim()||"Chore",personId:$("#c_who").value,stars:+$("#c_stars").value||0,days:sel,done:c.done||{},doneBy:c.doneBy||{}};
+      var fb=document.querySelector("#c_freq button.active");var fr=fb?fb.dataset.f:"daily";
+      if(fr==="days"&&!sel.length)fr="daily";if(fr!=="days")sel=[0,1,2,3,4,5,6];
+      var o={id:c.id||uid(),title:$("#c_title").value.trim()||"Chore",personId:$("#c_who").value,stars:+$("#c_stars").value||0,days:sel,freq:fr,done:c.done||{},doneBy:c.doneBy||{}};
       if(isEdit)state.chores=state.chores.map(function(x){return x.id===c.id?o:x;});else state.chores.push(o);
       save();closeModal();render();
     },
     isEdit?function(){state.chores=state.chores.filter(function(x){return x.id!==c.id;});save();closeModal();render();}:null
   );
-  setTimeout(function(){document.querySelectorAll("#c_days .dayb").forEach(function(b){b.onclick=function(){b.classList.toggle("primary");};});},0);
+  setTimeout(function(){
+    document.querySelectorAll("#c_days .dayb").forEach(function(b){b.onclick=function(){b.classList.toggle("primary");};});
+    var HINTS={daily:"Comes back every day and resets each morning.",weekly:"Do it any day of the week. It stays checked until the week starts fresh on Sunday.",days:"Only shows on the days you pick, and resets each morning."};
+    function setF(f){document.querySelectorAll("#c_freq button").forEach(function(b){b.classList.toggle("active",b.dataset.f===f);});var w=$("#c_dayswrap");if(w)w.style.display=f==="days"?"":"none";var h=$("#c_fhint");if(h)h.textContent=HINTS[f];}
+    document.querySelectorAll("#c_freq button").forEach(function(b){b.onclick=function(){setF(b.dataset.f);};});
+    setF(isEdit?choreFreq(c):"daily");
+  },0);
 }
 
 /* ----- Rewards ----- */
@@ -1259,13 +1394,13 @@ function renderRewards(){
     ahead.appendChild(acash);ahead.appendChild(aedit);
   }
   alc.appendChild(ahead);
-  alc.appendChild(el("div","hint",(+state.settings.allowanceStars||0)+" ⭐ = "+(state.settings.currency||"$")+(+state.settings.allowanceAmount||0)+" allowance. Shown next to each person's stars."));
+  alc.appendChild(el("div","hint",(+state.settings.allowanceStars||0)+" ⭐ = "+(state.settings.currency||"$")+(+state.settings.allowanceAmount||0)+" allowance."));
   v.appendChild(alc);
 
   var bal=el("div","card");bal.appendChild(el("h2","sec","Star Balances"));
   state.people.forEach(function(p){
     var row=el("div","item");
-    row.innerHTML='<span class="dot" style="background:'+p.color+'"></span><div class="txt">'+esc(p.name)+'</div><span class="stars">⭐ '+starBalance(p.id)+' · '+esc(allowanceStr(p.id))+'</span>';
+    row.innerHTML='<span class="dot" style="background:'+p.color+'"></span><div class="txt">'+esc(p.name)+'</div><span class="stars">⭐ '+starBalance(p.id)+'</span>';
     bal.appendChild(row);
   });
   v.appendChild(bal);
@@ -1557,12 +1692,12 @@ function recipesMarkdown(){
   return out;
 }
 function exportRecipes(){
-  var s=state.settings.sync;if(!(s&&s.provider==="gas"&&s.gasUrl))return Promise.resolve();
-  return fetch(s.gasUrl+(s.gasUrl.indexOf("?")>=0?"&":"?")+"file=recipes",{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:recipesMarkdown()})
+  var s=state.settings.sync;if(!(s&&s.gasUrl))return Promise.resolve();
+  return fetch(s.gasUrl+(s.gasUrl.indexOf("?")>=0?"&":"?")+"file=recipes"+(state.settings.gcalToken?"&token="+encodeURIComponent(state.settings.gcalToken):""),{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:recipesMarkdown()})
     .then(function(){state._recipesExportAt=Date.now();persistLocalOnly();}).catch(function(){});
 }
 function scheduleRecipeExport(){
-  var s=state.settings.sync;if(!(s&&s.provider==="gas"&&s.gasUrl))return;
+  var s=state.settings.sync;if(!(s&&s.gasUrl))return;
   if(RX.timer)clearTimeout(RX.timer);RX.timer=setTimeout(exportRecipes,4000);
 }
 function fmtTimer(s){var m=Math.floor(s/60),ss=s%60;return m+":"+String(ss).padStart(2,"0");}
@@ -1608,15 +1743,30 @@ function renderPhotos(){
   var seg=el("div","seg");
   [["grid","Grid"],["theater","Theater"]].forEach(function(o){var b=el("button",photoMode===o[0]?"active":"",o[1]);b.onclick=function(){photoMode=o[0];renderPhotos();};seg.appendChild(b);});
   right.appendChild(seg);
+  if(mediaReady()){
+    var addm=el("button","btn good sm","+ Add");addm.title="Add photos or videos (encrypted)";
+    addm.onclick=function(){pickMedia(document.getElementById("media_status"),function(){if(current==="photos")renderPhotos();});};
+    right.appendChild(addm);
+  }
   var play=el("button","btn primary sm");play.innerHTML=ICON_SAVER+"Slideshow";play.onclick=function(){startSaver();};
   right.appendChild(play);
   head.appendChild(right);
   v.appendChild(head);
+  var mst=el("div","hint");mst.id="media_status";mst.style.margin="-4px 0 10px";v.appendChild(mst);
+  if(mediaUploading)mst.innerHTML=(lastMediaMsg&&lastMediaMsg.t)||"🔒 Upload in progress…";
+  else if(!wifiQueue.length&&lastMediaMsg&&Date.now()-lastMediaMsg.at<15000)mst.innerHTML=lastMediaMsg.t;
+  else if(wifiQueue.length){var qn=wifiQueue.reduce(function(a,j){return a+j.files.length;},0);mst.textContent="⏳ "+qn+" item"+(qn>1?"s":"")+" waiting for Wi-Fi. Keep Family Hub open.";}
   var info=el("div","hint");info.textContent="Loading photos…";v.appendChild(info);
   var body=el("div");v.appendChild(body);
   fetchDriveMedia(false).then(function(list){
     photoList=list||[];
-    if(!photoList.length){info.innerHTML="No photos yet. Add a Google Drive folder or direct links in Settings → Screensaver.";return;}
+    if(!photoList.length&&streamPaused()){
+      info.innerHTML="📶 Photos are paused on mobile data. They\u2019ll stream again as soon as you\u2019re on Wi-Fi. You can still tap <b>+ Add</b>.";
+      if(navigator.onLine!==false){var ud=el("button","btn sm","Use data this time");ud.style.marginTop="10px";ud.onclick=function(){useDataThisTime(function(){renderPhotos();});};info.appendChild(document.createElement("br"));info.appendChild(ud);}
+      return;
+    }
+    if(!photoList.length&&mediaReady()&&mediaStoreMode()==="upload"){info.innerHTML="This device is set to <b>Upload only</b> to save space. Tap <b>+ Add</b> to share photos and videos — they\u2019ll show on the family\u2019s other screens. (Change this in Settings → Photos on this device.)";return;}
+    if(!photoList.length){info.innerHTML=mediaReady()?"No photos yet. Tap <b>+ Add</b> to add photos and videos — they\u2019re encrypted before they leave this device.":"No photos yet. Once a parent sets up Cloud Sync (Google option), anyone can add photos and videos here.";return;}
     info.remove();
     if(photoIdx>=photoList.length)photoIdx=0;
     if(photoMode==="grid")renderPhotoGrid(body);else renderPhotoTheater(body);
@@ -1626,7 +1776,12 @@ function renderPhotoGrid(body){
   var grid=el("div","photo-grid");
   photoList.forEach(function(m,i){
     var ph=el("div","ph");
-    if(m.type==="video")ph.innerHTML='<div class="pv">▶</div>';
+    if(m.priv){
+      var pimg=el("img");pimg.alt="";ph.appendChild(pimg);
+      if(m.type==="video"){var pv=el("div","pv","▶");pv.style.background="rgba(0,0,0,.35)";ph.appendChild(pv);}
+      ensureThumb(m).then(function(u){if(u)pimg.src=u;else if(m.type==="video")pv.style.background="#000";}).catch(function(){});
+    }
+    else if(m.type==="video")ph.innerHTML='<div class="pv">▶</div>';
     else{var img=el("img");img.loading="lazy";img.src=m.url;ph.appendChild(img);}
     ph.onclick=function(){photoIdx=i;photoMode="theater";renderPhotos();};
     grid.appendChild(ph);
@@ -1636,9 +1791,16 @@ function renderPhotoGrid(body){
 function renderPhotoTheater(body){
   var m=photoList[photoIdx];
   var stage=el("div","stage");
-  var driveVid=(m.type==="video"&&/drive\.google\.com/.test(m.url));
-  if(driveVid)stage.innerHTML='<iframe src="'+m.url+'" allow="autoplay"></iframe>';
-  else if(m.type==="video")stage.innerHTML='<video src="'+esc(m.url)+'" autoplay playsinline controls '+(photoSound?"":"muted")+' style="max-width:100%;max-height:100%"></video>';
+  if(m.priv&&!m.url){
+    stage.innerHTML='<div class="mini">🔒 Decrypting\u2026</div>';body.appendChild(stage);
+    ensureUrl(m).then(function(){if(current==="photos"&&photoList[photoIdx]===m)renderPhotos();}).catch(function(){stage.innerHTML='<div class="mini">Couldn\u2019t open this one. Check the family passphrase.</div>';});
+    var nav=el("div","row");nav.style.cssText="justify-content:center;gap:14px;margin:10px 0";
+    var pb=el("button","iconbtn","‹");pb.onclick=function(){photoIdx=(photoIdx-1+photoList.length)%photoList.length;renderPhotos();};
+    var nb=el("button","iconbtn","›");nb.onclick=function(){photoIdx=(photoIdx+1)%photoList.length;renderPhotos();};
+    nav.appendChild(pb);nav.appendChild(el("div","mini",(photoIdx+1)+" / "+photoList.length));nav.appendChild(nb);body.appendChild(nav);
+    return;
+  }
+  if(m.type==="video")stage.innerHTML='<video src="'+esc(m.url)+'" autoplay playsinline controls '+(photoSound?"":"muted")+' style="max-width:100%;max-height:100%"></video>';
   else stage.innerHTML='<img src="'+esc(m.url)+'">';
   body.appendChild(stage);
 
@@ -1647,14 +1809,14 @@ function renderPhotoTheater(body){
   var next=el("button","iconbtn","›");next.onclick=function(){photoIdx=(photoIdx+1)%photoList.length;renderPhotos();};
   var count=el("div","mini",(photoIdx+1)+" / "+photoList.length);
   ctr.appendChild(prev);ctr.appendChild(count);
-  if(m.type==="video"&&!driveVid){
+  if(m.type==="video"){
     var snd=el("button","btn sm");snd.textContent=photoSound?"🔊 Sound on":"🔇 Sound off";
     snd.onclick=function(){photoSound=!photoSound;renderPhotos();};
     ctr.appendChild(snd);
   }
+  if(m.priv){var del=el("button","btn sm","🗑 Delete");del.onclick=function(){deletePrivate(m,function(){if(photoIdx>0)photoIdx--;renderPhotos();});};ctr.appendChild(del);}
   ctr.appendChild(next);
   body.appendChild(ctr);
-  if(driveVid)body.appendChild(el("div","hint","Use the player's own controls for volume on Google Drive videos."));
 
   var strip=el("div","filmstrip");
   photoList.forEach(function(mm,i){
@@ -1669,6 +1831,8 @@ function renderPhotoTheater(body){
 }
 
 /* ----- Settings ----- */
+var setupOpen=false;   // parent can re-open the setup cards after first run
+function gateTag(card,label){var h=card.querySelector("h2");if(!h)return;h.style.display="flex";h.style.alignItems="center";h.style.gap="10px";h.appendChild(el("span","gate-tag "+label.toLowerCase(),ICON_LOCK+label));}
 function renderSettings(){
   var v=$("#view-settings");v.innerHTML="";
   var top=el("div","sec-head");
@@ -1679,35 +1843,52 @@ function renderSettings(){
   var dev=parentMode();
   if(!hasPin()){
     var setupCard=el("div","card");setupCard.style.border="2px solid var(--accent)";
-    setupCard.innerHTML='<h2 class="sec">👋 First-time Setup</h2><div class="hint">Do your one-time setup below — family members, calendar, photos, cloud sync. When you\u2019re ready, set a <b>Parent PIN</b> to finish. After that, all of this setup and the parent controls hide, and only reappear with the PIN.</div>';
+    setupCard.innerHTML='<h2 class="sec">First-time Setup</h2><div class="hint">Work through the <b>Setup</b> cards below, then set a <b>Parent PIN</b> to finish. After that the setup cards tuck away \u2014 a parent can bring them back with <b>Show setup</b>.</div>';
     var spb=el("button","btn primary","Set Parent PIN to finish setup");spb.style.marginTop="12px";spb.onclick=function(){setPinModal();};
     setupCard.appendChild(spb);
     v.appendChild(setupCard);
   }
   if(!dev){
     var introH=el("div","hint",'Everyday look-and-feel is below. Setup (members, sync, calendar, photos, backup) is locked — unlock it with the parent PIN.');introH.style.cssText="margin:4px 2px 12px";v.appendChild(introH);
-    var unlk=el("button","btn primary sm","🔒 Unlock parent settings");unlk.style.marginBottom="14px";unlk.onclick=function(){parentGate(function(){renderSettings();});};v.appendChild(unlk);
+    var unlk=el("button","btn primary sm");unlk.innerHTML=ICON_UNLOCK+"Unlock parent settings";unlk.style.marginBottom="14px";unlk.onclick=function(){parentGate(function(){renderSettings();});};v.appendChild(unlk);
+  }
+
+  // Setup cards are grouped together: at the top on first run, hidden behind "Show setup" afterwards.
+  var setupBox=el("div"),finishBox=el("div"),parentBox=el("div");
+  if(dev){
+    if(hasPin()){
+      var stc=el("div","card");
+      stc.innerHTML='<h2 class="sec">Setup</h2><div class="hint">Family members, hub title, Cloud Sync, calendar, weather, daily quote and backup. Hidden now that setup is done \u2014 open it any time you need to change something.</div>';
+      var stb=el("button","btn sm"+(setupOpen?"":" primary"),setupOpen?"Hide setup":"Show setup");stb.style.marginTop="10px";
+      stb.onclick=function(){setupOpen=!setupOpen;renderSettings();};
+      stc.appendChild(stb);v.appendChild(stc);gateTag(stc,"Setup");
+    }
+    var showSetup=!hasPin()||setupOpen;setupBox.style.display=finishBox.style.display=showSetup?"":"none";
+    v.appendChild(setupBox);v.appendChild(finishBox);
+    v.appendChild(parentBox);
   }
 
   if(dev){
   // people
   var pc=el("div","card");pc.appendChild(el("div","flex-between",'<h2 class="sec" style="margin:0">Family Members</h2>'));
+  pc.appendChild(el("div","hint","Tick <b>Parent</b> for adults. Parents are left off the chore lists unless they have chores of their own."));
   state.people.forEach(function(p){
     var row=el("div","item");
-    row.innerHTML='<input type="color" value="'+p.color+'" style="width:40px;height:40px;border:none;background:none"><input class="in" value="'+esc(p.name)+'" style="flex:1"><span class="x">✕</span>';
+    row.innerHTML='<input type="color" value="'+p.color+'" style="width:40px;height:40px;border:none;background:none"><input class="in" value="'+esc(p.name)+'" style="flex:1;min-width:0"><label style="display:flex;align-items:center;gap:6px;font-size:.9rem;color:var(--dim);flex:0 0 auto;cursor:pointer"><input type="checkbox" class="ppar"'+(isParent(p)?' checked':'')+'>Parent</label><span class="x">✕</span>';
     var color=row.querySelector('input[type=color]'),name=row.querySelector('.in');
+    var par=row.querySelector('.ppar');par.onchange=function(){p.parent=par.checked;save();render();};
     color.onchange=function(){p.color=color.value;save();render();};
     name.onchange=function(){p.name=name.value;save();render();};
     row.querySelector(".x").onclick=function(){if(state.people.length<=1){infoModal("Keep at least one person.");return;}confirmModal("Remove "+p.name+"?",function(){state.people=state.people.filter(function(x){return x.id!==p.id;});save();render();});};
     pc.appendChild(row);
   });
   var addp=el("button","btn primary sm","+ Add person");addp.onclick=function(){state.people.push({id:uid(),name:"New",color:PALETTE[state.people.length%PALETTE.length]});save();render();};
-  pc.appendChild(addp);v.appendChild(pc);
+  pc.appendChild(addp);setupBox.appendChild(pc);gateTag(pc,"Setup");
 
   // title
   var tc=el("div","card");
   tc.innerHTML='<h2 class="sec">Hub Title</h2><input class="in" id="s_title" value="'+esc(state.title)+'">';
-  v.appendChild(tc);
+  setupBox.appendChild(tc);gateTag(tc,"Setup");
   setTimeout(function(){$("#s_title").onchange=function(){state.title=$("#s_title").value;save();updateHubTitle();};},0);
   }
 
@@ -1716,11 +1897,11 @@ function renderSettings(){
   thc.appendChild(el("h2","sec","Theme"));
   function themeGroup(title,wantLight){
     thc.appendChild(el("div","fld",title));
-    var tgrid=el("div","row");tgrid.style.gap="10px";tgrid.style.marginBottom="8px";
+    var tgrid=el("div");tgrid.style.cssText="display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;margin-bottom:8px";
     Object.keys(THEMES).forEach(function(id){
       var t=THEMES[id];if(!!t.light!==wantLight)return;
-      var b=el("button");b.style.cssText="display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px;border-radius:14px;background:var(--panel2);border:2px solid "+(state.settings.theme===id?"var(--accent)":"transparent");
-      b.innerHTML='<span style="width:56px;height:56px;border-radius:12px;display:block;background:'+(t.vars["--appbg"]||t.vars["--bg"])+'"></span><span style="font-size:.8rem;font-weight:600">'+esc(t.name)+'</span>';
+      var b=el("button");b.style.cssText="display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 6px;min-width:0;border-radius:14px;background:var(--panel2);border:2px solid "+(state.settings.theme===id?"var(--accent)":"transparent");
+      b.innerHTML='<span style="width:56px;height:56px;border-radius:12px;display:block;background:'+(t.vars["--appbg"]||t.vars["--bg"])+'"></span><span style="font-size:.8rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%">'+esc(t.name)+'</span>';
       b.onclick=function(){state.settings.theme=id;save();applyTheme(id);renderSettings();};
       tgrid.appendChild(b);
     });
@@ -1735,8 +1916,10 @@ function renderSettings(){
   fsc.appendChild(el("h2","sec","Text Size"));
   fsc.appendChild(el("div","hint","Make everything bigger or smaller so your sections and lists fit the screen."));
   var fss=el("div","seg");fss.style.marginTop="10px";
+  var fsPx={s:15,m:17,l:19,xl:22};
   [["s","Small"],["m","Medium"],["l","Large"],["xl","XL"]].forEach(function(o){
     var b=el("button",(state.settings.fontScale||"m")===o[0]?"active":"",o[1]);
+    b.style.fontSize=fsPx[o[0]]+"px";
     b.onclick=function(){state.settings.fontScale=o[0];save();applyFont();renderSettings();};
     fss.appendChild(b);
   });
@@ -1765,10 +1948,144 @@ function renderSettings(){
   });
   lmc.appendChild(lseg);v.appendChild(lmc);
 
+  // calendars on this device (per-device view picker, not synced)
+  var cvc=el("div","card");
+  cvc.appendChild(el("h2","sec","Calendars on this device"));
+  cvc.appendChild(el("div","hint","Choose which calendars this device shows."));
+  if(!gcalNames||gcalNames.length===0){
+    cvc.appendChild(el("div","mini","No calendars synced yet. Once a parent sets up Google Calendar Sync and taps Sync now, your calendars appear here to pick from."));
+  } else {
+    var showAll=!state.settings.gcalShow;
+    var cvlist=el("div");cvlist.style.cssText="display:flex;flex-direction:column;gap:8px;margin-top:10px";
+    gcalNames.forEach(function(n){
+      var on=showAll||state.settings.gcalShow.indexOf(n)>=0;
+      var row=el("button");row.style.cssText="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:"+(on?"color-mix(in srgb,var(--accent) 16%,var(--panel2))":"var(--panel2)")+";border:2px solid "+(on?"var(--accent)":"transparent")+";text-align:left;width:100%";
+      row.innerHTML='<span class="dot" style="background:'+colorForName(n)+';width:16px;height:16px;border-radius:50%;flex:0 0 auto;opacity:'+(on?1:.3)+'"></span>'+
+        '<span style="flex:1;font-weight:600;opacity:'+(on?1:.55)+'">'+esc(n)+'</span>';
+      row.onclick=function(){
+        var all=gcalNames.slice();
+        var cur=state.settings.gcalShow?state.settings.gcalShow.slice():all.slice();
+        var i=cur.indexOf(n);
+        if(i>=0)cur.splice(i,1);else cur.push(n);
+        state.settings.gcalShow=(cur.length>=all.length)?null:cur;
+        save();renderSettings();
+      };
+      cvlist.appendChild(row);
+    });
+    cvc.appendChild(cvlist);
+    var cvrow=el("div","row");cvrow.style.marginTop="10px";
+    var allb=el("button","btn sm"+(showAll?" primary":""),"Show all");allb.onclick=function(){state.settings.gcalShow=null;save();renderSettings();};
+    var noneb=el("button","btn sm","Show none");noneb.onclick=function(){state.settings.gcalShow=[];save();renderSettings();};
+    cvrow.appendChild(allb);cvrow.appendChild(noneb);cvc.appendChild(cvrow);
+  }
+  v.appendChild(cvc);
+
+  // photos on this device (per-device storage choice)
+  var pdc=el("div","card");
+  pdc.appendChild(el("h2","sec","Photos on this device"));
+  pdc.appendChild(el("div","hint","These choices only affect <b>this</b> device."));
+  var sson=state.settings.saverOn!==false;
+  var ssrow=el("label");ssrow.style.cssText="display:flex;gap:10px;align-items:flex-start;margin:10px 0 4px;cursor:pointer";
+  ssrow.innerHTML='<input type="checkbox" '+(sson?"checked":"")+' style="margin-top:3px"><span><b>Screensaver on this device</b><br><span class="mini">Starts the photo slideshow after '+(state.settings.saverMins||5)+' min with no taps. Turn off for phones or tablets that shouldn\u2019t run it. You can still play it any time from the Photos tab.</span></span>';
+  var ssk=ssrow.querySelector("input");
+  ssk.onchange=function(){state.settings.saverOn=ssk.checked;save();resetIdle();};
+  pdc.appendChild(ssrow);
+  pdc.appendChild(el("div","fld","How photos are stored here"));
+  var pdl=el("div");pdl.style.cssText="display:flex;flex-direction:column;gap:8px;margin-top:6px";
+  [["save","Save copies","Fastest. Each photo downloads once and is kept on this device."],
+   ["stream","Stream only","Shows photos and videos without keeping them. Uses almost no space. Pauses on mobile data unless allowed below."],
+   ["upload","Upload only","Add photos and videos for everyone, but don\u2019t show any here. Uses no space and no download data."]].forEach(function(o){
+    var on=mediaStoreMode()===o[0];
+    var b=el("button");b.style.cssText="display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;border-radius:12px;background:"+(on?"color-mix(in srgb,var(--accent) 16%,var(--panel2))":"var(--panel2)")+";border:2px solid "+(on?"var(--accent)":"transparent")+";text-align:left;width:100%";
+    b.innerHTML='<span style="font-weight:700">'+o[1]+'</span><span class="mini">'+o[2]+'</span>';
+    b.onclick=function(){
+      state.settings.mediaStore=o[0];privListAt=0;
+      if(o[0]!=="save")idbClear();
+      save();renderSettings();
+    };
+    pdl.appendChild(b);
+  });
+  pdc.appendChild(pdl);
+  var dtog=el("label");dtog.style.cssText="display:flex;gap:10px;align-items:flex-start;margin-top:12px;cursor:pointer";
+  dtog.innerHTML='<input type="checkbox" '+(state.settings.mediaData?"checked":"")+' style="margin-top:3px"><span><b>Allow mobile data on this device</b><br><span class="mini">Streams photos on mobile data and lets uploads go through after a size warning. Turning this on needs the parent PIN.</span></span>';
+  var dchk=dtog.querySelector("input");
+  dchk.onchange=function(){
+    if(dchk.checked){dchk.checked=false;parentGate(function(){state.settings.mediaData=true;privListAt=0;save();renderSettings();});}
+    else{state.settings.mediaData=false;dataOkThisSession=false;privListAt=0;save();renderSettings();}
+  };
+  pdc.appendChild(dtog);
+  if(mediaStoreMode()==="stream"){
+    var c0=netConn();
+    pdc.appendChild(el("div","hint",(c0&&c0.type)
+      ?("Right now: <b>"+(onMobileData()?(dataAllowed()?"mobile data — streaming on (data allowed)":"mobile data — streaming paused"):"Wi-Fi — streaming on")+"</b>.")
+      :"This device doesn\u2019t report whether it\u2019s on Wi-Fi (iPhones and iPads don\u2019t). To keep it off mobile data, go to iPhone/iPad <b>Settings → Cellular</b> (or <b>Mobile Data</b>) and turn off <b>Safari</b>, which also covers this app on the Home Screen."));
+  }
+  var pdu=el("div","hint");pdu.style.marginTop="10px";pdc.appendChild(pdu);
+  var pdr=el("div","row");pdr.style.marginTop="8px";
+  var clr=el("button","btn sm","Clear saved photos");clr.onclick=function(){idbClear().then(function(){pdu.textContent="Saved photos cleared from this device.";});};
+  pdr.appendChild(clr);pdc.appendChild(pdr);
+  var psc=el("div","hint");psc.style.marginTop="12px";pdc.appendChild(psc);
+  function drawPersist(p){
+    psc.innerHTML="";
+    if(p===null){psc.innerHTML="<b>Protected storage:</b> not supported in this browser. Add Family Hub to the Home Screen so it\u2019s less likely to be cleared.";return;}
+    if(p){psc.innerHTML="<b>Protected storage is on.</b> The browser won\u2019t clear Family Hub\u2019s settings or saved photos on its own (only if someone clears site data).";return;}
+    psc.innerHTML="<b>Protected storage is off.</b> If the device gets low on space, or (on iPhone/iPad) isn\u2019t used for a week, the browser may clear Family Hub\u2019s data here. Your family\u2019s data stays safe in Drive \u2014 you\u2019d just re-enter the sync URL and passphrase. "+(isInstalledApp()?"":"Adding Family Hub to the Home Screen first makes approval much more likely. ");
+    var pb=el("button","btn sm","Turn on protected storage");pb.style.marginTop="8px";
+    pb.onclick=function(){requestPersist().then(function(ok){
+      if(ok){drawPersist(true);}
+      else{drawPersist(false);var n=el("div","mini","The browser said no for now. It decides based on things like whether the app is on the Home Screen and how often it\u2019s used \u2014 try again after adding it to the Home Screen.");n.style.marginTop="6px";psc.appendChild(n);}
+    });};
+    psc.appendChild(document.createElement("br"));psc.appendChild(pb);
+  }
+  storagePersisted().then(drawPersist);
+  if(navigator.storage&&navigator.storage.estimate)navigator.storage.estimate().then(function(e){
+    if(e&&e.usage!=null)pdu.textContent="Family Hub is using about "+(e.usage>1048576?Math.round(e.usage/1048576)+" MB":Math.max(1,Math.round(e.usage/1024))+" KB")+" on this device.";
+  }).catch(function(){});
+  v.appendChild(pdc);
+
   if(dev){
+  // cloud sync
+  var syc=el("div","card");
+  syc.appendChild(el("h2","sec","Cloud Sync — Google Script (private & encrypted)"));
+  syc.appendChild(el("div","hint","Start here: this connects every family device, and the calendar and photos use it too. Everything is encrypted on the device with your family passphrase before it leaves."));
+  syc.appendChild(el("label","fld","Script URL (from your deployed Google script)"));
+  var gu=el("input","in");gu.value=state.settings.sync.gasUrl;gu.placeholder="https://script.google.com/macros/s/…/exec";syc.appendChild(gu);
+  gu.onchange=function(){state.settings.sync.gasUrl=gu.value.trim();persistLocalOnly();};
+  syc.appendChild(el("label","fld","Family passphrase (identical on every device)"));
+  var sp=el("input","in");sp.type="password";sp.value=state.settings.sync.passphrase;sp.placeholder="a phrase only your family knows";syc.appendChild(sp);
+  sp.onchange=function(){state.settings.sync.passphrase=sp.value;persistLocalOnly();};
+  syc.appendChild(el("div","hint","This passphrase also unlocks your private photos and videos. If you ever change it, photos added under the old one won\u2019t open."));
+  {
+    syc.appendChild(el("label","fld","Script access token (optional, extra lock)"));
+    var tki=el("input","in");tki.type="password";tki.value=state.settings.gcalToken||"";tki.placeholder="must match ACCESS_TOKEN in your script";syc.appendChild(tki);
+    tki.onchange=function(){state.settings.gcalToken=tki.value.trim();privListAt=0;save();};
+    syc.appendChild(el("div","hint","Stops anyone who finds your script URL from reading your calendar feed or deleting photos. Set it once here — it syncs to the family\u2019s devices."));
+  }
+  var sstat=el("div","hint");sstat.id="sync_status";sstat.style.cssText="margin-top:12px;font-weight:600";sstat.textContent=syncStatusText();syc.appendChild(sstat);
+  var srow=el("div","row");srow.style.marginTop="8px";
+  var sconn=el("button","btn good sm","Connect / Pull");var snow=el("button","btn sm","Sync now");
+  srow.appendChild(sconn);srow.appendChild(snow);syc.appendChild(srow);
+  var sres=el("div","hint");sres.id="sync_result";sres.style.marginTop="10px";syc.appendChild(sres);
+  sconn.onclick=function(){cloudPull(true,true);};
+  snow.onclick=function(){var o=document.getElementById("sync_result");if(!syncOn()){if(o)o.textContent="Connect first (fill in the fields and passphrase, over https).";return;}if(o)o.textContent="Syncing…";cloudPush().then(function(){return cloudPull(false,true);});};
+  var sgi=el("div","hint");sgi.style.marginTop="12px";
+  {
+    sgi.innerHTML='<b>One-time setup (you, ~5 min):</b><br>'+
+      '1. Go to <b>script.google.com</b> → New project.<br>'+
+      '2. Delete the sample code, paste the Family Hub script (I sent it in the chat / as a file), and Save.<br>'+
+      '3. <b>Deploy → New deployment</b> → type <b>Web app</b>.<br>'+
+      '3b. In the toolbar pick the function <b>setup</b> and click <b>Run</b> to grant permissions (the \u201cunverified app\u201d warning is expected \u2014 it\u2019s your own script).<br>'+
+      '4. Set <b>Execute as: Me</b> and <b>Who has access: Anyone</b>, then Deploy.<br>'+
+      '5. Copy the <b>Web app URL</b> (ends in /exec), paste it above with a passphrase, tap <b>Connect / Pull</b>.<br>'+
+      '<b>Each family device:</b> just paste that same URL + passphrase and tap Connect.<br><br>'+
+      'This one script also powers your private <b>calendar</b> and encrypted <b>photos & videos</b>. Everything is stored in <b>your own Google Drive</b>. The passphrase stays on your devices and is never uploaded — if everyone forgets it, the data can\u2019t be recovered.';
+  }
+  syc.appendChild(sgi);
+  setupBox.appendChild(syc);gateTag(syc,"Setup");
+
   // dashboard quote / verses
   var vq=el("div","card");
-  vq.appendChild(el("h2","sec","Home Banner"));
+  vq.appendChild(el("h2","sec","Daily Quote & Verse"));
   vq.appendChild(el("div","hint","What shows at the top of the Home screen each day."));
   var vseg=el("div","seg");vseg.style.marginTop="10px";
   [["both","Mix"],["quotes","Quotes"],["verses","Bible verses"]].forEach(function(o){
@@ -1781,85 +2098,62 @@ function renderSettings(){
   var ek=el("input","in");ek.id="esv_key";ek.value=state.settings.esvApiKey;ek.placeholder="paste your ESV API token";vq.appendChild(ek);
   setTimeout(function(){ek.onchange=function(){state.settings.esvApiKey=ek.value.trim();verseCache={};save();};},0);
   vq.appendChild(el("div","hint","Verses load live. With no key they use a free public-domain translation (WEB). For the ESV, get a free personal token at api.esv.org and paste it here — the text then comes straight from Crossway, licensed to you. (Needs the app to be online; the live preview's sandbox blocks this, but it works when you run the file on your tablet.)"));
-  v.appendChild(vq);
+  setupBox.appendChild(vq);gateTag(vq,"Setup");
 
   // parent PIN
   var pc2=el("div","card");
   pc2.innerHTML='<h2 class="sec">Parent Lock</h2>'+
     '<div class="hint">The PIN keeps setup, reward redemption and chore editing to parents. Kids can still add countdowns, draw, check off chores and use lists. The PIN is saved only as a scrambled (hashed) value, never in plain text.</div>'+
-    '<div class="hint" style="margin-top:8px">'+(hasPin()?"🔒 Lock is ON.":"Lock is OFF.")+'</div>';
+    '<div class="hint" style="margin-top:8px">'+(hasPin()?"Lock is ON.":"Lock is OFF.")+'</div>';
   var pinRow=el("div","row");pinRow.style.marginTop="10px";
   var setb=el("button","btn primary sm",hasPin()?"Change PIN":"Set a PIN");setb.onclick=function(){setPinModal();};
   pinRow.appendChild(setb);
   if(hasPin()){var rmp=el("button","btn sm","Remove PIN");rmp.onclick=function(){confirmModal("Remove the parent PIN? Setup and parent controls will be open to everyone until you set a new one.",function(){setPin("",function(){renderSettings();});});};pinRow.appendChild(rmp);}
   pc2.appendChild(pinRow);
-  v.appendChild(pc2);
+  (hasPin()?parentBox:finishBox).appendChild(pc2);gateTag(pc2,hasPin()?"Parent":"Setup");
 
-  // screensaver / drive
+  // screensaver (private encrypted media)
   var sc=el("div","card");
   sc.innerHTML='<h2 class="sec">Photo & Video Screensaver</h2>'+
-    '<div class="hint">Pulls photos & videos from a <b>shared Google Drive folder</b>. See setup steps below.</div>'+
-    '<label class="fld">Google API key</label><input class="in" id="s_key" value="'+esc(state.settings.driveApiKey)+'" placeholder="AIza…">'+
-    '<label class="fld">Drive folder ID</label><input class="in" id="s_folder" value="'+esc(state.settings.driveFolderId)+'" placeholder="the long id in the folder URL">'+
+    '<div class="hint">'+(mediaReady()
+      ?'Shows your family\u2019s photos and videos when the screen is idle. Anyone can add more with <b>+ Add</b> on the Photos tab.<br>They\u2019re locked with your family passphrase and kept in a <b>Family Hub Media</b> folder in your Google Drive. Nobody else can open them.'
+      :'Set up <b>Cloud Sync</b> first. Photos use the same script and family passphrase.')+'</div>'+
+    (mediaReady()?'<div class="row" style="margin-top:10px"><button class="btn good" id="s_addm">+ Add photos/videos</button></div><div id="s_mstat" class="hint" style="margin-top:8px"></div>':'')+
+    '<div class="hint" style="margin-top:10px">These settings apply to every device. Each device can turn its screensaver on or off under <b>Photos on this device</b>.</div>'+
     '<div class="row"><div style="flex:1"><label class="fld">Start after (min idle)</label><input class="in" type="number" min="1" id="s_mins" value="'+(state.settings.saverMins)+'"></div>'+
     '<div style="flex:1"><label class="fld">Seconds per photo</label><input class="in" type="number" min="2" id="s_secs" value="'+(state.settings.saverSecs)+'"></div></div>'+
     '<label style="display:flex;gap:10px;align-items:center;margin-top:14px"><input type="checkbox" id="s_pair" '+(state.settings.pairPortraits?"checked":"")+'> Show two portrait photos side by side</label>'+
-    '<div class="row" style="margin-top:12px"><button class="btn" id="s_test">Test Drive connection</button><button class="btn primary" id="s_preview">Preview now</button></div>'+
+    '<div class="row" style="margin-top:12px"><button class="btn" id="s_test">Check photos</button><button class="btn primary" id="s_preview">Preview now</button></div>'+
     '<div id="s_result" class="hint" style="margin-top:10px"></div>'+
-    '<label class="fld" style="margin-top:14px">Or paste direct image/video links (one per line)</label>'+
-    '<textarea class="in" id="s_manual">'+esc((state.settings.manualMedia||[]).join("\n"))+'</textarea>';
-  v.appendChild(sc);
+    '';
+  parentBox.appendChild(sc);gateTag(sc,"Parent");
   setTimeout(function(){
-    $("#s_key").onchange=function(){state.settings.driveApiKey=$("#s_key").value.trim();save();};
-    $("#s_folder").onchange=function(){state.settings.driveFolderId=$("#s_folder").value.trim();save();};
     $("#s_mins").onchange=function(){state.settings.saverMins=+$("#s_mins").value||5;save();resetIdle();};
     $("#s_secs").onchange=function(){state.settings.saverSecs=+$("#s_secs").value||8;save();};
     $("#s_pair").onchange=function(){state.settings.pairPortraits=$("#s_pair").checked;save();};
-    $("#s_manual").onchange=function(){state.settings.manualMedia=$("#s_manual").value.split("\n").map(function(s){return s.trim();}).filter(Boolean);save();};
-    $("#s_test").onclick=function(){fetchDriveMedia(true);};
+    $("#s_test").onclick=function(){$("#s_result").textContent="Checking\u2026";fetchDriveMedia(true);};
+    if($("#s_addm"))$("#s_addm").onclick=function(){pickMedia($("#s_mstat"));};
     $("#s_preview").onclick=function(){startSaver();};
   },0);
 
   // google calendar
   var gc2=el("div","card");
-  gc2.appendChild(el("h2","sec","Google Calendar Sync (read-only)"));
-  gc2.appendChild(el("div","hint","Shows your Google Calendar on the hub without ever signing in, so this app can never change or access your Google account. It reads a calendar you choose to share, using a read-only API key. Steps are below."));
-  gc2.appendChild(el("label","fld","Google API key (blank = reuse the screensaver key)"));
-  var gki=el("input","in");gki.id="g_key";gki.value=state.settings.gcalKey;gki.placeholder="AIza…";gc2.appendChild(gki);
-  gki.onchange=function(){state.settings.gcalKey=gki.value.trim();save();};
-  gc2.appendChild(el("label","fld","Calendars to show"));
-  var glist=el("div");gc2.appendChild(glist);
-  function drawCals(){
-    glist.innerHTML="";
-    (state.settings.gcals||[]).forEach(function(c){
-      var row=el("div","item");
-      row.innerHTML='<input type="color" value="'+(c.color||"#6ea8fe")+'" style="width:36px;height:36px;border:none;background:none;flex:0 0 auto">'+
-        '<div class="txt"><input class="in gl_lab" value="'+esc(c.label||"")+'" placeholder="Label (e.g. Mom)" style="margin-bottom:6px"><input class="in gl_id" value="'+esc(c.calId||"")+'" placeholder="Calendar ID"></div>'+
-        '<span class="x">✕</span>';
-      var col=row.querySelector('input[type=color]'),lab=row.querySelector('.gl_lab'),idf=row.querySelector('.gl_id');
-      col.onchange=function(){c.color=col.value;save();render();};
-      lab.onchange=function(){c.label=lab.value;save();};
-      idf.onchange=function(){c.calId=idf.value.trim();save();};
-      row.querySelector('.x').onclick=function(){state.settings.gcals=state.settings.gcals.filter(function(x){return x!==c;});save();drawCals();render();};
-      glist.appendChild(row);
-    });
-    if((state.settings.gcals||[]).length===0)glist.appendChild(el("div","mini","No calendars added yet."));
-  }
-  drawCals();
-  var grow=el("div","row");grow.style.marginTop="6px";
-  var addc=el("button","btn primary sm","+ Add calendar");addc.onclick=function(){state.settings.gcals.push({calId:"",label:"Calendar",color:PALETTE[(state.settings.gcals.length)%PALETTE.length]});save();drawCals();};
-  var syncb=el("button","btn good sm","Sync now");syncb.onclick=function(){fetchGcal(true);};
-  grow.appendChild(addc);grow.appendChild(syncb);gc2.appendChild(grow);
-  var gres=el("div","hint");gres.id="g_result";gres.style.marginTop="10px";gc2.appendChild(gres);
-  var gi=el("div","hint");gi.style.marginTop="12px";
-  gi.innerHTML='<b>Setup (read-only, no account access):</b><br>'+
-    '1. On a computer, open Google Calendar → hover the calendar → ⋮ → <b>Settings and sharing</b>.<br>'+
-    '2. Under <b>Access permissions</b>, tick "Make available to public" → "See all event details". (Only people with the exact Calendar ID can find it.)<br>'+
-    '3. Scroll to <b>Integrate calendar</b> and copy the <b>Calendar ID</b>. Paste it above with a label and color.<br>'+
-    '4. In Google Cloud Console, enable the <b>Google Calendar API</b> for the same project as your API key.<br>'+
-    '5. Tap "Sync now". The app only ever reads — it cannot add, edit, or delete your real events.';
-  gc2.appendChild(gi);
-  v.appendChild(gc2);
+  gc2.appendChild(el("h2","sec","Google Calendar"));
+  gc2.appendChild(el("div","hint","Shows your family\u2019s Google Calendars on the hub. View only, so events can\u2019t be changed here."));
+  var prow=el("div","row");prow.style.marginTop="8px";
+  var psync=el("button","btn good sm","Sync now");psync.onclick=function(){fetchGcal(true);};
+  prow.appendChild(psync);gc2.appendChild(prow);
+  var pres=el("div","hint");pres.id="g_result";pres.style.marginTop="10px";gc2.appendChild(pres);
+  gc2.appendChild(el("label","fld","How far ahead to show"));
+  var gdseg=el("div","seg");
+  [[30,"1 month"],[90,"3 months"],[180,"6 months"],[365,"1 year"]].forEach(function(o){
+    var b=el("button",(+state.settings.gcalDays||90)===o[0]?"active":"",o[1]);
+    b.onclick=function(){state.settings.gcalDays=o[0];save();renderSettings();fetchGcal(true);};
+    gdseg.appendChild(b);
+  });
+  gc2.appendChild(gdseg);
+  var gdh=el("div","hint","Choose what each device shows under <b>Calendars on this device</b>.");gdh.style.marginTop="10px";gc2.appendChild(gdh);
+  setupBox.appendChild(gc2);gateTag(gc2,"Setup");
 
   // weather
   var wc=el("div","card");
@@ -1867,89 +2161,27 @@ function renderSettings(){
     '<div class="row"><div style="flex:1"><label class="fld">Latitude</label><input class="in" id="w_lat" value="'+esc(state.settings.weather.lat)+'"></div>'+
     '<div style="flex:1"><label class="fld">Longitude</label><input class="in" id="w_lon" value="'+esc(state.settings.weather.lon)+'"></div></div>'+
     '<label class="fld">Label (e.g. Home)</label><input class="in" id="w_label" value="'+esc(state.settings.weather.label)+'">';
-  v.appendChild(wc);
+  setupBox.appendChild(wc);gateTag(wc,"Setup");
   setTimeout(function(){
     ["lat","lon","label"].forEach(function(k){$("#w_"+k).onchange=function(){state.settings.weather[k]=$("#w_"+k).value.trim();save();updateWeather();};});
   },0);
 
-  // cloud sync
-  var syc=el("div","card");
-  syc.appendChild(el("h2","sec","Cloud Sync (private & encrypted)"));
-  syc.appendChild(el("div","hint","Share one live copy across your devices. Everything is encrypted on the device with your family passphrase before it leaves — the host only ever stores scrambled data."));
-  syc.appendChild(el("label","fld","Where to store it"));
-  var pseg=el("div","seg");pseg.style.marginBottom="4px";
-  [["gas","Google Drive"],["jsonbin","JSONBin"]].forEach(function(o){
-    var b=el("button",(state.settings.sync.provider||"gas")===o[0]?"active":"",o[1]);
-    b.onclick=function(){state.settings.sync.provider=o[0];persistLocalOnly();renderSettings();};
-    pseg.appendChild(b);
-  });
-  syc.appendChild(pseg);
-  var prov=state.settings.sync.provider||"gas";
-  if(prov==="gas"){
-    syc.appendChild(el("label","fld","Script URL (from your deployed Google script)"));
-    var gu=el("input","in");gu.value=state.settings.sync.gasUrl;gu.placeholder="https://script.google.com/macros/s/…/exec";syc.appendChild(gu);
-    gu.onchange=function(){state.settings.sync.gasUrl=gu.value.trim();persistLocalOnly();};
-  }else{
-    syc.appendChild(el("label","fld","Bin ID"));
-    var sb=el("input","in");sb.value=state.settings.sync.binId;sb.placeholder="from your JSONBin bin URL";syc.appendChild(sb);
-    sb.onchange=function(){state.settings.sync.binId=sb.value.trim();persistLocalOnly();};
-    syc.appendChild(el("label","fld","Access key"));
-    var sk=el("input","in");sk.type="password";sk.value=state.settings.sync.key;sk.placeholder="your JSONBin key";syc.appendChild(sk);
-    sk.onchange=function(){state.settings.sync.key=sk.value.trim();persistLocalOnly();};
-  }
-  syc.appendChild(el("label","fld","Family passphrase (identical on every device)"));
-  var sp=el("input","in");sp.type="password";sp.value=state.settings.sync.passphrase;sp.placeholder="a phrase only your family knows";syc.appendChild(sp);
-  sp.onchange=function(){state.settings.sync.passphrase=sp.value;persistLocalOnly();};
-  var sstat=el("div","hint");sstat.id="sync_status";sstat.style.cssText="margin-top:12px;font-weight:600";sstat.textContent=syncStatusText();syc.appendChild(sstat);
-  var srow=el("div","row");srow.style.marginTop="8px";
-  var sconn=el("button","btn good sm","Connect / Pull");var snow=el("button","btn sm","Sync now");
-  srow.appendChild(sconn);srow.appendChild(snow);syc.appendChild(srow);
-  var sres=el("div","hint");sres.id="sync_result";sres.style.marginTop="10px";syc.appendChild(sres);
-  sconn.onclick=function(){cloudPull(true,true);};
-  snow.onclick=function(){var o=document.getElementById("sync_result");if(!syncOn()){if(o)o.textContent="Connect first (fill in the fields and passphrase, over https).";return;}if(o)o.textContent="Syncing…";cloudPush().then(function(){return cloudPull(false,true);});};
-  var sgi=el("div","hint");sgi.style.marginTop="12px";
-  if(prov==="gas"){
-    sgi.innerHTML='<b>One-time setup (you, ~5 min):</b><br>'+
-      '1. Go to <b>script.google.com</b> → New project.<br>'+
-      '2. Delete the sample code, paste the Family Hub script (I sent it in the chat / as a file), and Save.<br>'+
-      '3. <b>Deploy → New deployment</b> → type <b>Web app</b>.<br>'+
-      '4. Set <b>Execute as: Me</b> and <b>Who has access: Anyone</b>, then Deploy and authorize.<br>'+
-      '5. Copy the <b>Web app URL</b> (ends in /exec), paste it above with a passphrase, tap <b>Connect / Pull</b>.<br>'+
-      '<b>Each family device:</b> just paste that same URL + passphrase and tap Connect.<br><br>'+
-      'The encrypted data is stored as a file in <b>your own Google Drive</b>. The passphrase stays on your devices and is never uploaded — if everyone forgets it, the data can\u2019t be recovered.';
-  }else{
-    sgi.innerHTML='<b>One-time setup:</b><br>1. Free account at jsonbin.io.<br>2. New <b>Private</b> bin (content <code>{}</code>); copy its <b>Bin ID</b>.<br>3. Copy your <b>Master Key</b> (or a read+update Access Key).<br>4. Paste both + a passphrase, tap <b>Connect / Pull</b>.<br><b>Each device:</b> same Bin ID + key + passphrase.';
-  }
-  syc.appendChild(sgi);
-  v.appendChild(syc);
-
   // backup
   var bc=el("div","card");
   bc.innerHTML='<h2 class="sec">Backup & Restore</h2><div class="hint">Your data lives in this browser. Export regularly so you never lose it, and import onto a new tablet.</div>';
-  var exp=el("button","btn","⬇ Export data");exp.onclick=exportData;
-  var imp=el("button","btn","⬆ Import data");imp.onclick=importData;
+  var exp=el("button","btn","Export data");exp.onclick=exportData;
+  var imp=el("button","btn","Import data");imp.onclick=importData;
   var rst=el("button","btn bad","Reset everything");rst.onclick=function(){confirmModal("Erase all data and start fresh? Export a backup first if you want to keep it.",function(){state=defaults();save();switchView("dash");});};
   var rowb=el("div","row");rowb.style.marginTop="10px";rowb.appendChild(exp);rowb.appendChild(imp);rowb.appendChild(rst);
-  bc.appendChild(rowb);v.appendChild(bc);
+  bc.appendChild(rowb);setupBox.appendChild(bc);gateTag(bc,"Setup");
 
-  // setup guide
-  var gc=el("div","card");
-  gc.innerHTML='<h2 class="sec">Drive setup (one time)</h2><div class="hint">'+
-    '1. Put photos & videos in one Google Drive folder.<br>'+
-    '2. Share that folder: right-click → Share → "Anyone with the link" → Viewer.<br>'+
-    '3. The folder ID is the part after <b>/folders/</b> in its URL. Paste it above.<br>'+
-    '4. Get a free Google API key: Google Cloud Console → Create project → APIs & Services → Library → enable <b>Google Drive API</b> → Credentials → Create API key. Paste it above.<br>'+
-    '5. Tap "Test Drive connection".<br><br>'+
-    'No API key? Use the "direct links" box instead — paste shareable image/video links.'+
-    '</div>';
-  v.appendChild(gc);
   }
 
   // admin mode toggle
   var adc=el("div","card");
   if(dev&&hasPin()){
-    adc.innerHTML='<h2 class="sec">Parent settings unlocked</h2><div class="hint">You can change setup above. Lock it when you\u2019re done so your family only sees the look-and-feel settings.</div>';
-    var offb=el("button","btn bad sm","🔓 Lock parent settings");offb.style.marginTop="10px";
+    adc.innerHTML='<h2 class="sec">Parent settings unlocked</h2><div class="hint">Lock it when you\u2019re done so your family only sees the everyday settings.</div>';
+    var offb=el("button","btn bad sm");offb.innerHTML=ICON_LOCK+"Lock parent settings";offb.style.marginTop="10px";
     offb.onclick=function(){lockParent();renderSettings();};
     adc.appendChild(offb);
   }else if(!hasPin()){
@@ -2048,7 +2280,7 @@ function setPin(pin,cb){
 }
 function verifyPin(pin){if(!hasPin())return true;return _pinHash(pin,state.settings.pinSalt)===state.settings.pinHash;}
 function unlockParent(){parentUnlocked=true;if(parentTimer)clearTimeout(parentTimer);parentTimer=setTimeout(function(){parentUnlocked=false;},180000);}
-function lockParent(){parentUnlocked=false;if(parentTimer)clearTimeout(parentTimer);}
+function lockParent(){parentUnlocked=false;setupOpen=false;if(parentTimer)clearTimeout(parentTimer);}
 function parentMode(){return !hasPin()||parentUnlocked;}
 function setPinModal(){
   openModal("Set Parent PIN",
@@ -2106,30 +2338,262 @@ function forgotPinModal(){
   }
 }
 
+/* ---------- private encrypted media (photos + videos via your Google Script) ---------- */
+var MEDIA_CHUNK=4*1024*1024;            // 4 MB of file per encrypted part (~5.6 MB once encoded)
+var MEDIA_MAX_VIDEO=300*1024*1024;      // 300 MB per video
+var privItems={};                        // id -> item (keeps decrypted URLs across refreshes)
+var privListAt=0,privListP=null,privList=[];
+var videoUrlQueue=[],imageUrlQueue=[];
+function mediaStoreMode(){return state.settings.mediaStore||"save";}
+function netConn(){return navigator.connection||navigator.mozConnection||navigator.webkitConnection||null;}
+function onMobileData(){var c=netConn();return !!(c&&c.type==="cellular");}   // Android reports this; iPhone/iPad don't
+var dataOkThisSession=false;              // one-time "use data this time" override
+function dataAllowed(){return !!state.settings.mediaData||dataOkThisSession;}
+function streamPaused(){return mediaStoreMode()==="stream"&&(navigator.onLine===false||(onMobileData()&&!dataAllowed()));}
+function useDataThisTime(after){parentGate(function(){dataOkThisSession=true;privListAt=0;if(after)after();});}
+/* persistent storage: ask the browser not to clear Family Hub's data on its own */
+function isInstalledApp(){try{return window.matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;}catch(e){return false;}}
+function storagePersisted(){return (navigator.storage&&navigator.storage.persisted)?navigator.storage.persisted().catch(function(){return false;}):Promise.resolve(null);}
+function requestPersist(){return (navigator.storage&&navigator.storage.persist)?navigator.storage.persist().catch(function(){return false;}):Promise.resolve(null);}
+function fmtMB(b){return b>=1048576?(Math.round(b/104857.6)/10)+" MB":Math.max(1,Math.round(b/1024))+" KB";}
+(function(){var c=netConn();if(c&&c.addEventListener)c.addEventListener("change",function(){privListAt=0;if(current==="photos")renderPhotos();});})();
+function mediaReady(){return syncOn();}
+function scriptToken(){return state.settings.gcalToken||"";}
+function scriptUrl(params){
+  var u=state.settings.sync.gasUrl,q=[];
+  Object.keys(params).forEach(function(k){q.push(k+"="+encodeURIComponent(params[k]));});
+  if(scriptToken())q.push("token="+encodeURIComponent(scriptToken()));
+  return u+(u.indexOf("?")>=0?"&":"?")+q.join("&");
+}
+function _b64fast(u8){var s="",C=0x8000;for(var i=0;i<u8.length;i+=C)s+=String.fromCharCode.apply(null,u8.subarray(i,i+C));return btoa(s);}
+var _mkey=null,_mkeyPass=null;
+function mediaKey(){
+  var p=state.settings.sync.passphrase;
+  if(!_mkey||_mkeyPass!==p){_mkeyPass=p;_mkey=_deriveKey(p,new TextEncoder().encode("familyhub-media-v1"));}
+  return _mkey;
+}
+function encPart(buf){
+  return mediaKey().then(function(k){
+    var iv=crypto.getRandomValues(new Uint8Array(12));
+    return crypto.subtle.encrypt({name:"AES-GCM",iv:iv},k,buf).then(function(ct){
+      var out=new Uint8Array(12+ct.byteLength);out.set(iv,0);out.set(new Uint8Array(ct),12);return _b64fast(out);
+    });
+  });
+}
+function decPart(u8){return mediaKey().then(function(k){return crypto.subtle.decrypt({name:"AES-GCM",iv:u8.slice(0,12)},k,u8.slice(12));});}
+/* tiny IndexedDB cache so each device downloads a file only once */
+var _idbP=null;
+function idb(){
+  if(_idbP)return _idbP;
+  _idbP=new Promise(function(res){
+    try{var r=indexedDB.open("familyHubMedia",1);
+      r.onupgradeneeded=function(){r.result.createObjectStore("parts");};
+      r.onsuccess=function(){res(r.result);};r.onerror=function(){res(null);};
+    }catch(e){res(null);}
+  });
+  return _idbP;
+}
+function idbGet(k){return idb().then(function(db){if(!db)return null;return new Promise(function(res){try{var q=db.transaction("parts","readonly").objectStore("parts").get(k);q.onsuccess=function(){res(q.result||null);};q.onerror=function(){res(null);};}catch(e){res(null);}});});}
+function idbPut(k,v){return idb().then(function(db){if(!db)return;try{db.transaction("parts","readwrite").objectStore("parts").put(v,k);}catch(e){}});}
+function idbClear(){return idb().then(function(db){if(!db)return;try{db.transaction("parts","readwrite").objectStore("parts").clear();}catch(e){}});}
+function idbDelPrefix(pre){return idb().then(function(db){if(!db)return;try{db.transaction("parts","readwrite").objectStore("parts").delete(IDBKeyRange.bound(pre,pre+"\uffff"));}catch(e){}});}
+/* run fn over items, n at a time, keeping order */
+function pool(items,n,fn){
+  var out=new Array(items.length),i=0;
+  function worker(){if(i>=items.length)return Promise.resolve();var my=i++;return fn(items[my],my).then(function(r){out[my]=r;return worker();});}
+  var ws=[];for(var w=0;w<Math.min(n,items.length);w++)ws.push(worker());
+  return Promise.all(ws).then(function(){return out;});
+}
+function postScript(params,body,tries){
+  tries=tries==null?2:tries;
+  return fetch(scriptUrl(params),{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:body})
+    .then(function(r){return r.json();})
+    .then(function(j){if(!j||!j.ok)throw new Error((j&&j.error)||"Upload failed");return j;})
+    .catch(function(e){if(tries>1)return new Promise(function(r){setTimeout(r,1500);}).then(function(){return postScript(params,body,tries-1);});throw e;});
+}
+function getPart(id,part){
+  var k=id+"_"+part,keep=mediaStoreMode()==="save";
+  if(!keep&&streamPaused())return Promise.reject(new Error("Paused on mobile data"));
+  return (keep?idbGet(k):Promise.resolve(null)).then(function(c){
+    if(c)return c;
+    return fetch(scriptUrl({media:"get",id:id,part:part})).then(function(r){return r.text();}).then(function(t){
+      if(!t||t.charAt(0)==="{")throw new Error("Missing part");
+      var b=new Uint8Array(_unb64(t));if(keep)idbPut(k,b);return b;
+    });
+  });
+}
+function fetchPrivateMedia(force){
+  if(!mediaReady()||mediaStoreMode()==="upload")return Promise.resolve([]);
+  if(!force&&privListP)return privListP;
+  if(!force&&Date.now()-privListAt<60000)return Promise.resolve(privList);
+  privListP=fetch(scriptUrl({media:"list"})).then(function(r){return r.json();}).then(function(j){
+    if(j&&j.error)throw new Error(j.error);
+    var items=(j&&j.items)||[];
+    return Promise.all(items.map(function(it){
+      if(privItems[it.id])return privItems[it.id];
+      return decPart(new Uint8Array(_unb64(it.m))).then(function(pt){
+        var meta=JSON.parse(new TextDecoder().decode(pt));
+        var o={priv:true,id:it.id,type:meta.type,mime:meta.mime,parts:meta.parts,thumb:!!meta.thumb,added:meta.added||0,
+          orient:(meta.h&&meta.w&&meta.h>meta.w*1.1)?"p":"l",url:null,thumbUrl:null};
+        privItems[it.id]=o;return o;
+      }).catch(function(){return null;}); // wrong passphrase or damaged item: skip it
+    }));
+  }).then(function(list){
+    privList=list.filter(Boolean).sort(function(a,b){return b.added-a.added;});
+    privListAt=Date.now();privListP=null;return privList;
+  }).catch(function(){privListP=null;return privList;});
+  return privListP;
+}
+function ensureUrl(m){
+  if(!m.priv||m.url)return Promise.resolve(m.url);
+  if(m._p)return m._p;
+  var idxs=[];for(var i=0;i<m.parts;i++)idxs.push(i);
+  m._p=pool(idxs,3,function(i){return getPart(m.id,i).then(decPart);}).then(function(bufs){
+    m.url=URL.createObjectURL(new Blob(bufs,{type:m.mime}));m._p=null;
+    if(m.type==="image"&&mediaStoreMode()!=="save"){imageUrlQueue.push(m);while(imageUrlQueue.length>12){var oi=imageUrlQueue.shift();if(oi!==m&&oi.url){URL.revokeObjectURL(oi.url);oi.url=null;}}}
+    if(m.type==="video"){videoUrlQueue.push(m);while(videoUrlQueue.length>2){var old=videoUrlQueue.shift();if(old!==m&&old.url){URL.revokeObjectURL(old.url);old.url=null;}}}
+    return m.url;
+  }).catch(function(e){m._p=null;throw e;});
+  return m._p;
+}
+function ensureThumb(m){
+  if(!m.priv)return Promise.resolve(m.url);
+  if(m.thumbUrl)return Promise.resolve(m.thumbUrl);
+  if(!m.thumb)return m.type==="image"?ensureUrl(m):Promise.resolve(null);
+  return getPart(m.id,"t").then(decPart).then(function(buf){m.thumbUrl=URL.createObjectURL(new Blob([buf],{type:"image/jpeg"}));return m.thumbUrl;});
+}
+function canvasBlob(src,w,h,max,q){
+  var sc=Math.min(1,max/Math.max(w,h)),cw=Math.max(1,Math.round(w*sc)),ch=Math.max(1,Math.round(h*sc));
+  var c=document.createElement("canvas");c.width=cw;c.height=ch;c.getContext("2d").drawImage(src,0,0,cw,ch);
+  return new Promise(function(res){c.toBlob(function(b){res(b);},"image/jpeg",q);});
+}
+function loadImageEl(file){
+  return new Promise(function(res,rej){var u=URL.createObjectURL(file),im=new Image();
+    im.onload=function(){res({el:im,w:im.naturalWidth,h:im.naturalHeight,done:function(){URL.revokeObjectURL(u);}});};
+    im.onerror=function(){URL.revokeObjectURL(u);rej(new Error("Can't read this image"));};im.src=u;});
+}
+function videoInfo(file){
+  return new Promise(function(res){
+    var u=URL.createObjectURL(file),v=document.createElement("video"),fin=false;
+    function done(r){if(fin)return;fin=true;URL.revokeObjectURL(u);res(r);}
+    v.muted=true;v.playsInline=true;v.preload="auto";
+    v.onloadedmetadata=function(){try{v.currentTime=Math.min(1,(v.duration||2)/2);}catch(e){done({w:v.videoWidth,h:v.videoHeight,thumb:null});}};
+    v.onseeked=function(){canvasBlob(v,v.videoWidth,v.videoHeight,480,.7).then(function(b){done({w:v.videoWidth,h:v.videoHeight,thumb:b});});};
+    v.onerror=function(){done({w:0,h:0,thumb:null});};
+    setTimeout(function(){done({w:v.videoWidth||0,h:v.videoHeight||0,thumb:null});},8000);
+    v.src=u;
+  });
+}
+/* turn a picked file into {blob, thumb, meta} — photos are resized so they load fast */
+function prepFile(f){
+  var isVid=/^video\//.test(f.type),isImg=/^image\//.test(f.type);
+  if(!isVid&&!isImg)return Promise.reject(new Error(f.name+" isn't a photo or video"));
+  if(isVid){
+    if(f.size>MEDIA_MAX_VIDEO)return Promise.reject(new Error(f.name+" is over 300 MB — trim it first"));
+    return videoInfo(f).then(function(vi){return {blob:f,thumb:vi.thumb,meta:{type:"video",mime:f.type||"video/mp4",w:vi.w,h:vi.h}};});
+  }
+  return loadImageEl(f).then(function(im){
+    var keep=/gif$/i.test(f.type);
+    var full=keep?Promise.resolve(f):canvasBlob(im.el,im.w,im.h,2560,.85);
+    return Promise.all([full,canvasBlob(im.el,im.w,im.h,480,.7)]).then(function(r){
+      im.done();return {blob:r[0]||f,thumb:r[1],meta:{type:"image",mime:keep?f.type:"image/jpeg",w:im.w,h:im.h}};
+    });
+  });
+}
+function uploadPrepared(p,onProg){
+  var id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+  var size=p.blob.size,n=Math.max(1,Math.ceil(size/MEDIA_CHUNK)),sent=0,idxs=[];
+  for(var i=0;i<n;i++)idxs.push(i);
+  return pool(idxs,3,function(i){
+    return p.blob.slice(i*MEDIA_CHUNK,Math.min(size,(i+1)*MEDIA_CHUNK)).arrayBuffer().then(encPart).then(function(b64){
+      return postScript({media:"put",id:id,part:i},b64);
+    }).then(function(){sent++;onProg(sent/n);});
+  }).then(function(){
+    if(!p.thumb)return;
+    return p.thumb.arrayBuffer().then(encPart).then(function(b64){return postScript({media:"put",id:id,part:"t"},b64);});
+  }).then(function(){
+    var meta=Object.assign({v:1,parts:n,size:size,thumb:!!p.thumb,added:Date.now()},p.meta);
+    return encPart(new TextEncoder().encode(JSON.stringify(meta))).then(function(b64){return postScript({media:"put",id:id,part:"m"},b64);});
+  });
+}
+var mediaUploading=false,lastMediaMsg=null;
+function addMediaFiles(files,statusEl,after){
+  files=Array.prototype.slice.call(files||[]);
+  if(!files.length)return;
+  if(!mediaReady()){infoModal("Set up Cloud Sync (Google option) with your family passphrase first.");return;}
+  mediaUploading=true;var errs=[],ok=0;
+  function say(t){lastMediaMsg={t:t,at:Date.now()};var e=document.getElementById("media_status")||statusEl;if(e)e.innerHTML=t;if(statusEl&&statusEl!==e)statusEl.innerHTML=t;}
+  var chain=Promise.resolve();
+  files.forEach(function(f,i){
+    chain=chain.then(function(){
+      say("🔒 Encrypting "+(i+1)+" of "+files.length+"…");
+      return prepFile(f).then(function(p){
+        return uploadPrepared(p,function(fr){say("🔒 Uploading "+(i+1)+" of "+files.length+" — "+Math.round(fr*100)+"%");});
+      }).then(function(){ok++;}).catch(function(e){errs.push(e.message||String(e));});
+    });
+  });
+  chain.then(function(){
+    mediaUploading=false;
+    say(ok?('<span style="color:var(--good)">Added '+ok+' item(s), encrypted.</span>'):"");
+    if(errs.length)say((ok?'<span style="color:var(--good)">Added '+ok+'.</span> ':'')+'<span style="color:var(--bad)">'+esc(errs.join("; "))+'</span>');
+    return fetchPrivateMedia(true);
+  }).then(function(){if(after)after();});
+}
+var wifiQueue=[];
+function queueForWifi(files,statusEl,after){
+  wifiQueue.push({files:files,after:after});
+  var n=wifiQueue.reduce(function(a,j){return a+j.files.length;},0);
+  if(statusEl)statusEl.innerHTML="⏳ "+n+" item"+(n>1?"s":"")+" waiting for Wi-Fi \u2014 "+(n>1?"they\u2019ll":"it\u2019ll")+" upload automatically. Keep Family Hub open.";
+}
+function flushWifiQueue(){
+  if(!wifiQueue.length||onMobileData()||navigator.onLine===false||mediaUploading)return;
+  var job=wifiQueue.shift();
+  addMediaFiles(job.files,document.getElementById("media_status"),function(){if(job.after)job.after();setTimeout(flushWifiQueue,500);});
+}
+(function(){var c=netConn();if(c&&c.addEventListener)c.addEventListener("change",function(){setTimeout(flushWifiQueue,2000);});window.addEventListener("online",function(){setTimeout(flushWifiQueue,2000);});})();
+function pickMedia(statusEl,after){
+  var inp=document.createElement("input");inp.type="file";inp.accept="image/*,video/*";inp.multiple=true;
+  inp.onchange=function(){
+    var files=Array.prototype.slice.call(inp.files||[]);if(!files.length)return;
+    if(!onMobileData()){addMediaFiles(files,statusEl,after);return;}
+    var total=files.reduce(function(a,f){return a+(f.size||0);},0);
+    var go=function(){addMediaFiles(files,statusEl,after);};
+    var ok=dataAllowed();
+    openModal("📶 You\u2019re on mobile data",
+      '<div class="hint">'+(files.length>1?("These "+files.length+" items would"):"This would")+' use up to about <b>'+fmtMB(total)+'</b> of mobile data (photos are shrunk first, so usually less).</div>'+
+      '<div class="hint" style="margin-top:8px"><b>Wait for Wi-Fi</b> sends them automatically when this device is back on Wi-Fi \u2014 keep Family Hub open until then.</div>'+
+      (ok?'':'<div class="hint" style="margin-top:8px">Uploading on mobile data needs the parent PIN.</div>'),
+      null,null);
+    var act=document.querySelector("#modal .actions");
+    var ua=el("button","btn","Upload anyway");ua.onclick=function(){closeModal();if(ok)go();else parentGate(go);};
+    var wf=el("button","btn primary","Wait for Wi-Fi");wf.onclick=function(){closeModal();queueForWifi(files,statusEl,after);};
+    act.style.flexDirection="column-reverse";
+    act.appendChild(ua);act.appendChild(wf);
+  };
+  inp.click();
+}
+function deletePrivate(m,after){
+  parentGate(function(){
+    confirmModal("Delete this "+(m.type==="video"?"video":"photo")+" from every device?",function(){
+      postScript({media:"del",id:m.id},"x").then(function(){
+        idbDelPrefix(m.id+"_");
+        if(m.url)URL.revokeObjectURL(m.url);if(m.thumbUrl)URL.revokeObjectURL(m.thumbUrl);
+        delete privItems[m.id];return fetchPrivateMedia(true);
+      }).then(function(){if(after)after();}).catch(function(e){infoModal("Couldn't delete: "+(e.message||e));});
+    });
+  });
+}
+
 /* ---------- screensaver ---------- */
 var mediaCache=[];var saverTimer=null;var slideTimer=null;var idleTimer=null;
 function fetchDriveMedia(report){
-  var key=state.settings.driveApiKey,folder=state.settings.driveFolderId;
   var out=$("#s_result");
-  if(!key||!folder){
-    mediaCache=(state.settings.manualMedia||[]).map(function(u){return {type:/\.(mp4|webm|mov|m4v)(\?|$)/i.test(u)?"video":"image",url:u};});
-    if(report&&out)out.textContent=mediaCache.length?("Using "+mediaCache.length+" manual link(s)."):"No API key/folder and no manual links yet.";
-    return Promise.resolve(mediaCache);
-  }
-  var url="https://www.googleapis.com/drive/v3/files?q="+encodeURIComponent("'"+folder+"' in parents and trashed=false")+
-    "&key="+encodeURIComponent(key)+"&fields=files(id,name,mimeType)&pageSize=1000";
-  return fetch(url).then(function(r){return r.json();}).then(function(j){
-    if(j.error){if(report&&out)out.innerHTML='<span style="color:var(--bad)">Error: '+esc(j.error.message||"check key/folder sharing")+'</span>';return mediaCache;}
-    var files=(j.files||[]).filter(function(f){return /^image\//.test(f.mimeType)||/^video\//.test(f.mimeType);});
-    mediaCache=files.map(function(f){
-      if(/^video\//.test(f.mimeType))return {type:"video",url:"https://drive.google.com/file/d/"+f.id+"/preview"};
-      return {type:"image",url:"https://drive.google.com/thumbnail?id="+f.id+"&sz=w1920"};
-    });
-    // append manual links too
-    (state.settings.manualMedia||[]).forEach(function(u){mediaCache.push({type:/\.(mp4|webm|mov|m4v)(\?|$)/i.test(u)?"video":"image",url:u});});
-    if(report&&out)out.innerHTML='<span style="color:var(--good)">Found '+files.length+' photo(s)/video(s) in Drive.</span>';
+  if(streamPaused()){mediaCache=[];if(report&&out)out.textContent="Paused: this device streams photos on Wi-Fi only.";return Promise.resolve(mediaCache);}
+  return fetchPrivateMedia(report).then(function(list){
+    mediaCache=list.slice();
+    if(report&&out)out.innerHTML=mediaReady()?('<span style="color:var(--good)">'+list.length+' photo(s)/video(s), encrypted.</span>'):"Set up Cloud Sync first.";
     return mediaCache;
-  }).catch(function(){if(report&&out)out.innerHTML='<span style="color:var(--bad)">Network error. Check the tablet is online.</span>';return mediaCache;});
+  });
 }
 var slideIdx=0;
 function preloadOrient(){
@@ -2159,18 +2623,35 @@ function showSlide(){
   var s=$("#saver");
   if(slideTimer)clearTimeout(slideTimer);
   if(mediaCache.length===0){
-    s.innerHTML='<div style="text-align:center"><div style="font-size:5rem;font-weight:700">'+new Date().toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"})+'</div><div class="mini" style="margin-top:10px">Add photos in Settings → Screensaver</div></div>';
+    s.innerHTML='<div style="text-align:center"><div style="font-size:5rem;font-weight:700">'+new Date().toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"})+'</div><div class="mini" style="margin-top:10px">'+(streamPaused()?'Photos resume on Wi-Fi':'Add photos in Settings → Screensaver')+'</div></div>';
     slideTimer=setTimeout(showSlide,10000);return;
   }
-  var len=mediaCache.length;slideIdx=slideIdx%len;
+  if(!s.classList.contains("show"))return;
+  var len=mediaCache.length;
+  if(!mediaCache.some(function(x){return !x.bad;})){
+    s.innerHTML='<div style="text-align:center"><div style="font-size:5rem;font-weight:700">'+new Date().toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"})+'</div><div class="mini" style="margin-top:10px">Couldn\u2019t load photos. Check the family passphrase and Cloud Sync.</div></div>';
+    slideTimer=setTimeout(showSlide,30000);return;
+  }
+  slideIdx=slideIdx%len;
+  while(mediaCache[slideIdx].bad)slideIdx=(slideIdx+1)%len;
   var m=mediaCache[slideIdx];
+  // private (encrypted) items: download + decrypt first, then show
+  var need=[m];
+  if(m.type==="image"&&state.settings.pairPortraits&&m.orient==="p"&&len>1){var nn=mediaCache[(slideIdx+1)%len];if(nn&&nn!==m&&nn.type==="image"&&nn.orient==="p"&&!nn.bad)need.push(nn);}
+  var pending=need.filter(function(x){return x.priv&&!x.url;});
+  if(pending.length){
+    if(!s.innerHTML)s.innerHTML='<div class="mini" style="color:#cfd6f0">Loading\u2026</div>';
+    Promise.all(pending.map(function(x){return ensureUrl(x).catch(function(){x.bad=true;});})).then(function(){showSlide();});
+    return;
+  }
+  setTimeout(function(){var nx=mediaCache[(slideIdx+need.length)%len];if(nx&&nx.priv&&!nx.url&&!nx.bad)ensureUrl(nx).catch(function(){nx.bad=true;});},800);
   var now=new Date();
   var ov='<div class="ov"><div class="t">'+now.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"})+'</div><div class="d">'+now.toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"})+'</div></div>';
 
   // Pair two portrait photos side by side (Skylight-style)
   if(m.type==="image"&&state.settings.pairPortraits&&m.orient==="p"&&len>1){
     var nextI=(slideIdx+1)%len;var n=mediaCache[nextI];
-    if(n&&n!==m&&n.type==="image"&&n.orient==="p"){
+    if(n&&n!==m&&n.type==="image"&&n.orient==="p"&&n.url&&!n.bad){
       s.innerHTML='<div style="display:flex;width:100%;height:100%;gap:10px;align-items:center;justify-content:center;padding:14px;box-sizing:border-box">'+
         '<img src="'+m.url+'" style="max-width:49%;max-height:100%;object-fit:contain;border-radius:6px">'+
         '<img src="'+n.url+'" style="max-width:49%;max-height:100%;object-fit:contain;border-radius:6px"></div>'+ov;
@@ -2181,14 +2662,9 @@ function showSlide(){
   }
   slideIdx++;
   if(m.type==="video"){
-    if(/drive\.google\.com/.test(m.url)){
-      s.innerHTML='<iframe src="'+m.url+'" allow="autoplay"></iframe>'+ov;
-      slideTimer=setTimeout(showSlide,Math.max(15,state.settings.saverSecs*2)*1000);
-    }else{
-      s.innerHTML='<video src="'+m.url+'" autoplay muted playsinline></video>'+ov;
-      var vid=s.querySelector("video");
-      vid.onended=showSlide;slideTimer=setTimeout(showSlide,30000);
-    }
+    s.innerHTML='<video src="'+m.url+'" autoplay muted playsinline></video>'+ov;
+    var vid=s.querySelector("video");
+    vid.onended=showSlide;slideTimer=setTimeout(showSlide,30000);
   }else{
     s.innerHTML='<img src="'+m.url+'" alt="">'+ov;
     slideTimer=setTimeout(showSlide,Math.max(2,state.settings.saverSecs)*1000);
@@ -2202,6 +2678,7 @@ function stopSaver(){
 $("#saver").onclick=stopSaver;
 function resetIdle(){
   if(idleTimer)clearTimeout(idleTimer);
+  if(state.settings.saverOn===false)return;   // screensaver switched off on this device
   var ms=Math.max(1,state.settings.saverMins||5)*60000;
   idleTimer=setTimeout(startSaver,ms);
 }
@@ -2275,6 +2752,10 @@ setInterval(function(){
   if(wbExpanded)return;
   cloudPull(false);
 },15000);
+(function(){var st=state.settings,sy=st.sync||{};var gone=["driveApiKey","driveFolderId","manualMedia","gcalKey","gcals","gcalPrivate"];var ch=false;
+  gone.forEach(function(k){if(k in st){delete st[k];ch=true;}});["provider","binId","key"].forEach(function(k){if(k in sy){delete sy[k];ch=true;}});
+  if(ch)persistLocalOnly();})();
+if(isInstalledApp())storagePersisted().then(function(p){if(p===false)requestPersist();});
 resetIdle();
 switchView("dash");
 </script>
