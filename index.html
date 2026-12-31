@@ -439,7 +439,9 @@ function fmtDate(d){return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2
 function parseDate(s){var p=s.split("-");return new Date(+p[0],+p[1]-1,+p[2]);}
 function todayStr(){return fmtDate(new Date());}
 function personById(id){for(var i=0;i<state.people.length;i++)if(state.people[i].id===id)return state.people[i];return null;}
-function personColor(id){var p=personById(id);return p?p.color:"#8892b8";}
+/* "Family" colour: the default grey, or the colour picked for a Google calendar labelled "Family" */
+function familyColor(){return (state.settings.calColor||{})["label:family"]||"#8892b8";}
+function personColor(id){var p=personById(id);return p?p.color:familyColor();}
 function personName(id){if(id==="family")return "Family";var p=personById(id);return p?p.name:"—";}
 var DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 var MON=["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -671,7 +673,7 @@ function calPerson(name){var own=state.settings.calOwner||{};if(name&&Object.pro
 function evWho(ev){if(ev.readOnly){var cp=calPerson(ev.source);return cp?cp.name:calDisplay(ev.source);}return personName(ev.personId);}
 /* key for a calendar's chosen colour: shared by every calendar with the same custom label */
 function calColorKey(name){var lb=calCustom(name);return lb?"label:"+lb.toLowerCase():"cal:"+(name||"");}
-function colorForCal(name){var cp=calPerson(name);if(cp)return cp.color;var cc=(state.settings.calColor||{})[calColorKey(name)];if(cc)return cc;name=calCustom(name)||name||"Calendar";var h=0;for(var i=0;i<name.length;i++)h=(h*31+name.charCodeAt(i))>>>0;return PALETTE[h%PALETTE.length];}
+function colorForCal(name){var cp=calPerson(name);if(cp)return cp.color;var cc=(state.settings.calColor||{})[calColorKey(name)];if(cc)return cc;if(calColorKey(name)==="label:family")return familyColor();name=calCustom(name)||name||"Calendar";var h=0;for(var i=0;i<name.length;i++)h=(h*31+name.charCodeAt(i))>>>0;return PALETTE[h%PALETTE.length];}
 function colorForName(name){return colorForCal(name);}
 function fetchGcal(report){
   var s=state.settings;
@@ -971,7 +973,7 @@ function renderCal(){
   var tdy=el("button","btn sm"+(calShowsToday()?"":" primary"),"Today");tdy.title="Jump to today";
   tdy.onclick=function(){calCursor=new Date();renderCal();};
   head.appendChild(tdy);
-  var add=el("button","btn primary sm","+ Hub note");add.title="Add a note to the hub calendar (not added to Google Calendar)";add.onclick=function(){eventModal();};
+  var add=el("button","btn primary sm","+ Hub Event");add.title="Add a hub event (not added to Google Calendar)";add.onclick=function(){eventModal();};
   head.appendChild(add);
   v.appendChild(head);
 
@@ -990,8 +992,8 @@ function renderCal(){
   // legend
   var leg=el("div","legend");
   state.people.forEach(function(p){leg.appendChild(el("span","chip",'<span class="dot" style="background:'+p.color+'"></span>'+esc(p.name)));});
-  leg.appendChild(el("span","chip",'<span class="dot" style="background:#8892b8"></span>Family'));
-  {var seen={};gcalCache.forEach(function(ev){var n=ev.source||"Google",lb=calDisplay(n);if(!seen[lb]&&gcalVisible(ev)&&!calPerson(n)){seen[lb]=1;leg.appendChild(el("span","chip",'<span class="dot" style="background:'+evColor(ev)+'"></span>'+esc(lb)));}});}
+  leg.appendChild(el("span","chip",'<span class="dot" style="background:'+familyColor()+'"></span>Family'));
+  {var seen={family:1};state.people.forEach(function(p){seen[(p.name||"").trim().toLowerCase()]=1;});gcalCache.forEach(function(ev){var n=ev.source||"Google",lb=calDisplay(n),lk=lb.trim().toLowerCase();if(!seen[lk]&&gcalVisible(ev)&&!calPerson(n)){seen[lk]=1;leg.appendChild(el("span","chip",'<span class="dot" style="background:'+evColor(ev)+'"></span>'+esc(lb)));}});}
   v.appendChild(leg);
 
   if(calMode==="month")renderMonth(v,title);else if(calMode==="week")renderWeek(v,title);else renderDay(v,title);
@@ -1024,7 +1026,7 @@ function renderDay(v,title){
     (function(ev,ds){it.onclick=function(){eventModal(ev,ds);};})(ev,ds);
     card.appendChild(it);
   });
-  var a=el("button","btn sm","+ Hub note");a.onclick=function(){eventModal(null,ds);};card.appendChild(a);
+  var a=el("button","btn sm","+ Hub Event");a.onclick=function(){eventModal(null,ds);};card.appendChild(a);
   v.appendChild(card);
 }
 function renderMonth(v,title){
@@ -1059,7 +1061,7 @@ function renderWeek(v,title){
   var grid=el("div","wkgrid");
   for(var i=0;i<7;i++){
     var d=new Date(start);d.setDate(start.getDate()+i);var ds=fmtDate(d);
-    var col=el("div","wkcol"+(ds===ts?" today":""));col.title="Tap to add a hub note";
+    var col=el("div","wkcol"+(ds===ts?" today":""));col.title="Tap to add a hub event";
     col.appendChild(el("div","wh",DOW[d.getDay()]+'<b>'+d.getDate()+'</b>'));
     eventsOn(ds).forEach(function(ev){
       var bg=evColor(ev),e=el("div","wkev");
@@ -1083,7 +1085,7 @@ function eventModal(ev,ds){
   var opts=state.people.map(function(p){return '<option value="'+p.id+'"'+(ev.personId===p.id?" selected":"")+'>'+esc(p.name)+'</option>';}).join("");
   opts+='<option value="family"'+(ev.personId==="family"?" selected":"")+'>Family</option>';
   var rec=["none","daily","weekly","monthly"].map(function(r){return '<option value="'+r+'"'+((ev.recur||"none")===r?" selected":"")+'>'+r+'</option>';}).join("");
-  openModal((isEdit?"Edit":"New")+" Hub Note",
+  openModal((isEdit?"Edit":"New")+" Hub Event",
     '<div class="hint">Shows on the hub calendar on every family device. It isn\u2019t added to Google Calendar, so it won\u2019t appear in the Google Calendar app or send reminders.</div>'+
     '<label class="fld">Title</label><input class="in" id="e_title" value="'+esc(ev.title||"")+'">'+
     '<label class="fld">Who</label><select class="in" id="e_who">'+opts+'</select>'+
