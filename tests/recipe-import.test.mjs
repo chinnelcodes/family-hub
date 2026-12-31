@@ -26,13 +26,16 @@ function extract(name) {
   throw new Error("couldn't read " + name);
 }
 
-const SRC = ["recipeLines", "importRecipesText"].map(extract).join("\n");
+const SRC = "var importBusy=false;\n" + ["recipeLines", "importUI", "importRecipesText"].map(extract).join("\n");
 
 // A small stand-in for the rest of the app, recording what the import does.
 function makeApp({ recipes = [], media = true, uploadFails = false } = {}) {
   let n = 0;
   const calls = { save: 0, info: [], uploads: 0, closed: 0 };
   const msgEl = { textContent: "" };
+  const bar = { style: {}, firstChild: { style: {} } };
+  const buttons = [{ disabled: false }, { disabled: false }];
+  calls.progress = [];
   const ctx = {
     state: { recipes: JSON.parse(JSON.stringify(recipes)) },
     uid: () => "id" + (++n),
@@ -42,8 +45,16 @@ function makeApp({ recipes = [], media = true, uploadFails = false } = {}) {
     closeModal: () => { calls.closed++; },
     infoModal: (m) => { calls.info.push(m); },
     mediaReady: () => media,
-    uploadRecipePhoto: () => { calls.uploads++; return uploadFails ? Promise.reject(new Error("nope")) : Promise.resolve("photo" + calls.uploads); },
-    document: { getElementById: (id) => (id === "ri_msg" ? msgEl : null) },
+    uploadRecipePhoto: (file, onMsg) => {
+      calls.uploads++;
+      if (onMsg) onMsg("Uploading photo… 50%");
+      calls.progress.push({ msg: msgEl.textContent, bar: bar.firstChild.style.width, locked: buttons.every((b) => b.disabled), busy: vm.runInContext("importBusy", ctx) });
+      return uploadFails ? Promise.reject(new Error("nope")) : Promise.resolve("photo" + calls.uploads);
+    },
+    document: {
+      getElementById: (id) => (id === "ri_msg" ? msgEl : id === "ri_bar" ? bar : null),
+      querySelectorAll: () => buttons,
+    },
     fetch: (u) => fetch(u), File, JSON, String, Array, Promise,
   };
   vm.createContext(ctx);
@@ -53,7 +64,7 @@ function makeApp({ recipes = [], media = true, uploadFails = false } = {}) {
     ctx.importRecipesText(typeof data === "string" ? data : JSON.stringify(data));
     for (let t = 0; t < 400 && !calls.info.length && !(msgEl.textContent && !calls.save); t++) await new Promise((r) => setTimeout(r, 5));
   };
-  return { ctx, calls, msgEl, run, get recipes() { return ctx.state.recipes; } };
+  return { ctx, calls, msgEl, buttons, run, get recipes() { return ctx.state.recipes; }, get busy() { return vm.runInContext("importBusy", ctx); } };
 }
 
 const PHOTO = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -190,4 +201,24 @@ test("the family recipes file imports cleanly", async (t) => {
     assert.ok(app.ctx.recipeLines(r.steps).length > 0, r.name + " has steps");
     assert.ok(r.tags.length > 0, r.name + " has a tag");
   }
+});
+
+test("shows progress while photos upload, locks the window, and unlocks when done", async () => {
+  const app = makeApp();
+  await app.run([{ name: "Soup", photo: PHOTO }, { name: "Stew", photo: PHOTO }]);
+  assert.equal(app.calls.progress.length, 2);
+  assert.match(app.calls.progress[0].msg, /Adding photo 1 of 2 — Soup… 50%/);
+  assert.equal(app.calls.progress[0].bar, "25%");            // halfway through the first of two photos
+  assert.match(app.calls.progress[1].msg, /Adding photo 2 of 2 — Stew… 50%/);
+  assert.equal(app.calls.progress[1].bar, "75%");
+  assert.ok(app.calls.progress.every((p) => p.locked && p.busy), "buttons locked and import marked busy during uploads");
+  assert.equal(app.busy, false, "unlocked afterwards");
+  assert.ok(app.buttons.every((b) => !b.disabled));
+});
+
+test("a bad file unlocks the window again so you can pick another", async () => {
+  const app = makeApp();
+  await app.run("not json at all");
+  assert.equal(app.busy, false);
+  assert.ok(app.buttons.every((b) => !b.disabled));
 });

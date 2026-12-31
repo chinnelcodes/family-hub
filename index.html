@@ -87,6 +87,7 @@
   .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px}
   .btn{padding:11px 16px;border-radius:12px;background:var(--panel2);font-weight:600}
+  .btn:disabled,.iconbtn:disabled{opacity:.45;cursor:default;pointer-events:none}
   .btn:active{background:var(--line)}
   .btn.primary{background:var(--accent);color:#07122b}
   .btn.good{background:var(--good);color:#06251a}
@@ -1984,23 +1985,32 @@ function recipeModal(r){
    Ingredients and steps can be text (one per line) or lists. Recipes whose name already exists are skipped. */
 function recipeImportModal(){
   openModal("Import recipes",
-    '<div class="hint">Choose a recipe file (.json), for example one Claude made from your recipe screenshots, or paste its contents below. Recipes you already have aren\u2019t duplicated or changed \u2014 they only get details they\u2019re missing, like a photo or instructions.</div>'+
-    '<div class="row" style="margin:12px 0"><button class="btn primary" id="ri_file">Choose file\u2026</button></div>'+
-    '<label class="fld">\u2026or paste</label><textarea class="in" id="ri_text" style="min-height:120px" placeholder="[ { &quot;name&quot;: &quot;\u2026&quot;, &quot;ingredients&quot;: [\u2026], &quot;steps&quot;: [\u2026] } ]"></textarea>'+
-    '<div id="ri_msg" class="hint" style="margin-top:8px"></div>',
-    function(){var t=$("#ri_text").value.trim();if(!t){closeModal();return;}importRecipesText(t);},null);
+    '<div class="hint">Pick a recipe file (.json), like the one Claude made from your recipes. The import starts as soon as you choose it. Recipes you already have aren\u2019t duplicated or changed \u2014 they only get details they\u2019re missing, like a photo or instructions.</div>'+
+    '<button class="btn primary" id="ri_file" style="margin-top:14px;width:100%">Choose recipe file\u2026</button>'+
+    '<div id="ri_msg" class="hint" style="margin-top:10px" role="status" aria-live="polite"></div>'+
+    '<div id="ri_bar" style="display:none;height:8px;border-radius:99px;background:var(--panel2);overflow:hidden;margin-top:8px"><div style="height:100%;width:0;background:var(--accent);transition:width .3s"></div></div>',
+    null,null);
   setTimeout(function(){
-    var b=document.querySelectorAll("#modal .actions .btn.primary");if(b.length)b[b.length-1].textContent="Import";
     var rf=$("#ri_file");if(rf)rf.onclick=function(){
       var inp=document.createElement("input");inp.type="file";inp.accept="application/json,.json,.txt";
-      inp.onchange=function(){var f=inp.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){importRecipesText(String(rd.result||""));};rd.readAsText(f);};
+      inp.onchange=function(){var f=inp.files[0];if(!f)return;importUI(true,"Reading \u201c"+f.name+"\u201d\u2026");var rd=new FileReader();rd.onload=function(){importRecipesText(String(rd.result||""));};rd.onerror=function(){importUI(false,"Couldn\u2019t read that file.");};rd.readAsText(f);};
       inp.click();
     };
   },0);
 }
+/* import progress: lock the window while busy, show a message and (for photos) a progress bar */
+var importBusy=false;
+function importUI(busy,text,frac){
+  importBusy=!!busy;
+  var msg=document.getElementById("ri_msg");if(msg&&text!=null)msg.textContent=text;
+  var bar=document.getElementById("ri_bar");
+  if(bar){bar.style.display=(frac==null)?"none":"";if(frac!=null&&bar.firstChild)bar.firstChild.style.width=Math.round(Math.max(0,Math.min(1,frac))*100)+"%";}
+  if(document.querySelectorAll)document.querySelectorAll("#modal .actions .btn, #ri_file").forEach(function(b){b.disabled=!!busy;});
+}
 function importRecipesText(t){
   var msg=document.getElementById("ri_msg"),data;
-  try{data=JSON.parse(t);}catch(e){if(msg)msg.textContent="That doesn\u2019t look like a recipe file. It should be the .json file exactly as Claude sent it.";return;}
+  importUI(true,"Reading recipes\u2026");
+  try{data=JSON.parse(t);}catch(e){importUI(false,"That doesn\u2019t look like a recipe file. It should be the .json file exactly as Claude sent it.");return;}
   var list=Array.isArray(data)?data:(data&&Array.isArray(data.recipes)?data.recipes:(data&&data.name?[data]:[]));
   function txt(v){return Array.isArray(v)?v.map(function(x){return String(x).trim();}).filter(Boolean).join("\n"):String(v||"").trim();}
   state.recipes=state.recipes||[];
@@ -2027,16 +2037,19 @@ function importRecipesText(t){
     state.recipes.push(rec);added++;have[k]=rec;   // a repeat later in the same file fills in, never duplicates
     if(typeof x.photo==="string"&&/^data:image\//.test(x.photo))photos.push({rec:rec,data:x.photo});
   });
-  if(!added&&!skipped&&!updated){if(msg)msg.textContent="No recipes found in that file.";return;}
+  if(!added&&!skipped&&!updated){importUI(false,"No recipes found in that file.");return;}
   save();scheduleRecipeExport();renderMeals();
   var done="Imported "+added+" new recipe"+(added===1?"":"s")+"."+(updated?" Filled in missing details on "+updated+" you already had.":"")+(skipped?" "+skipped+" already up to date.":"");
-  if(!photos.length){closeModal();infoModal(done);return;}
-  if(!mediaReady()){closeModal();infoModal(done+" Their photos were left out \u2014 set up Cloud Sync first, then import again to add them.");return;}
-  var i=0,failed=0;
+  if(!photos.length){importUI(false);closeModal();infoModal(done);return;}
+  if(!mediaReady()){importUI(false);closeModal();infoModal(done+" Their photos were left out \u2014 set up Cloud Sync first, then import again to add them.");return;}
+  var i=0,failed=0,n=photos.length;
+  importUI(true,(added?added+" recipe"+(added>1?"s":"")+" added. ":"")+"Adding "+n+" photo"+(n>1?"s":"")+" \u2014 keep this open\u2026",0);
   function next(){
-    if(i>=photos.length){save();renderMeals();closeModal();infoModal(done+(failed?" "+failed+" photo"+(failed>1?"s":"")+" couldn\u2019t be added.":""));return;}
-    var ph=photos[i++];if(msg)msg.textContent="\ud83d\udd12 Adding photo "+i+" of "+photos.length+"\u2026";
-    fetch(ph.data).then(function(r){return r.blob();}).then(function(b){return uploadRecipePhoto(new File([b],"recipe.jpg",{type:b.type||"image/jpeg"}));})
+    if(i>=n){save();renderMeals();importUI(false);closeModal();infoModal(done+(failed?" "+failed+" photo"+(failed>1?"s":"")+" couldn\u2019t be added.":""));return;}
+    var ph=photos[i++],k=i;
+    function prog(fr){importUI(true,"\ud83d\udd12 Adding photo "+k+" of "+n+" \u2014 "+ph.rec.name+"\u2026 "+Math.round(fr*100)+"%",(k-1+fr)/n);}
+    prog(0);
+    fetch(ph.data).then(function(r){return r.blob();}).then(function(b){return uploadRecipePhoto(new File([b],"recipe.jpg",{type:b.type||"image/jpeg"}),function(t){var m=/(\d+)%/.exec(t||"");if(m)prog(+m[1]/100);});})
       .then(function(id){ph.rec.photoId=id;}).catch(function(){failed++;}).then(next);
   }
   next();
@@ -2637,7 +2650,7 @@ function openModal(title,bodyHtml,onSave,onDelete){
   $("#modalBg").classList.add("show");
 }
 function closeModal(){$("#modalBg").classList.remove("show");}
-$("#modalBg").onclick=function(e){if(e.target===$("#modalBg"))closeModal();};
+$("#modalBg").onclick=function(e){if(e.target===$("#modalBg")&&!importBusy)closeModal();};   // an import in progress can't be closed by accident
 function confirmModal(msg,onYes){
   openModal("Please confirm,",'<div class="hint">'+esc(msg)+'</div>',function(){closeModal();onYes();},null);
   // rename Save button to Yes
