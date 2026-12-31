@@ -38,6 +38,7 @@
 
   /* Top bar */
   header{display:flex;align-items:center;gap:16px;padding:calc(14px + env(safe-area-inset-top)) 20px 14px;border-bottom:1px solid var(--line)}
+  @media (display-mode: standalone){header{padding-top:calc(22px + env(safe-area-inset-top))}}
   header .hubtitle{font-size:.8rem;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--accent);color:color-mix(in srgb,var(--accent) 78%,var(--text));-webkit-font-smoothing:antialiased}
   header .hubtitle:empty{display:none}
   header .clock{font-size:1.5rem;font-weight:500;letter-spacing:.3px}
