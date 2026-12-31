@@ -143,6 +143,9 @@ test("a planned recipe shows as a card; tapping it opens cooking mode", async ()
   const card = page.locator("#meal_today .mealrec");
   assert.equal(await card.count(), 1);
   assert.match(await card.innerText(), new RegExp(RECIPES[0].name + "[\\s\\S]*Tap to cook"));
+  const look = await page.evaluate(() => { const c = getComputedStyle(document.querySelector("#meal_today .mealrec")), t = getComputedStyle(document.getElementById("meal_today")); return { card: c.borderTopColor, today: t.borderTopColor }; });
+  assert.notEqual(look.card, look.today, "the recipe tile mustn't share today's outline colour (two highlights looked confusing)");
+  assert.equal(await page.evaluate(() => { const b = document.querySelector("#meal_today .mealrec b"); return b.scrollWidth <= b.clientWidth; }), true, "the recipe name shouldn't be cut short on a phone");
   assert.equal(await page.locator("#meal_today input").first().inputValue(), "Toast and eggs", "typed meals stay editable");
   await card.click();
   assert.equal(await page.evaluate(() => [cooking, !!document.querySelector("#modal .rview.cook")]).then(String), "true,true");
@@ -344,7 +347,7 @@ test("chores import: each chore goes to the kids it names (first name is enough)
   await kids(page);
   const file = readFileSync(new URL("./fixtures/chores.json", import.meta.url), "utf8");
   const r = await page.evaluate((t) => importChoresText(t), file);
-  assert.deepEqual(r, { added: 17, skipped: 0, unknown: [] });
+  assert.deepEqual(r, { added: 17, updated: 0, skipped: 0, unknown: [] });
   assert.equal(await page.evaluate(() => state.chores.find((c) => c.title === "Tidy Room").stars), 0, "tasks import with 0 stars");
   const per = await page.evaluate(() => Object.fromEntries(state.people.map((p) => [p.name.split(" ")[0], state.chores.filter((c) => c.personId === p.id).map((c) => c.title)])));
   assert.equal(per.Ben.length, 7);
@@ -354,8 +357,15 @@ test("chores import: each chore goes to the kids it names (first name is enough)
   assert.ok(per.Ava.includes("Load dishwasher & wash dishes"));
   assert.equal(per.Ava.filter((t) => /lights out/i.test(t)).length, 1, "only one Lights out");
   assert.ok(!per.Ava.some((t) => /math/i.test(t)), "no extra math chore for Ava");
-  assert.deepEqual(await page.evaluate((t) => importChoresText(t), file), { added: 0, skipped: 17, unknown: [] });
-  assert.deepEqual(await page.evaluate(() => importChoresText(JSON.stringify({ chores: [{ title: "Feed fish", who: ["Grandpa", "Cal"] }] }))), { added: 1, skipped: 0, unknown: ["Grandpa"] });
+  assert.deepEqual(await page.evaluate((t) => importChoresText(t), file), { added: 0, updated: 0, skipped: 17, unknown: [] });
+  // importing a changed file updates the chores they already have and keeps what's been ticked off
+  const changed = await page.evaluate((t) => {
+    const ts = todayStr(), tidy = state.chores.find((c) => c.personId === "p_ava" && c.title === "Tidy Room"); tidy.stars = 1; tidy.done = { [ts]: true };
+    const r = importChoresText(t);
+    return { r, stars: tidy.stars, done: tidy.done[ts] === true, n: state.chores.length };
+  }, file);
+  assert.deepEqual(changed, { r: { added: 0, updated: 1, skipped: 16, unknown: [] }, stars: 0, done: true, n: 17 });
+  assert.deepEqual(await page.evaluate(() => importChoresText(JSON.stringify({ chores: [{ title: "Feed fish", who: ["Grandpa", "Cal"] }] }))), { added: 1, updated: 0, skipped: 0, unknown: ["Grandpa"] });
   assert.match((await page.evaluate(() => importChoresText("nope"))).error, /couldn.t be read/);
   await ctx.close();
 });
@@ -432,7 +442,7 @@ async function swipeRow(page, name, dx) {
   await page.waitForTimeout(250);
 }
 
-test("tasks (0 stars) show no star label and earn nothing; chores show +1⭐", async () => {
+test("tasks (0 stars) show no star badge and earn nothing; chores show a roomy ⭐ 1 badge", async () => {
   const { page, ctx } = await hub("phone");
   await kids(page);
   await page.evaluate((t) => importChoresText(t), readFileSync(new URL("./fixtures/chores.json", import.meta.url), "utf8"));
@@ -440,12 +450,16 @@ test("tasks (0 stars) show no star label and earn nothing; chores show +1⭐", a
   const rows = await page.evaluate(() => [...document.querySelectorAll("#view-chores .item")].map((r) => r.innerText.replace(/\s+/g, " ")));
   const tidy = rows.find((r) => /Tidy Room/.test(r)), dish = rows.find((r) => /Load dishwasher/.test(r));
   assert.doesNotMatch(tidy, /⭐/, "a task has no star label: " + tidy);
-  assert.match(dish, /\+1⭐/);
+  assert.match(dish, /⭐\s*1/);
+  const pill = await page.evaluate(() => { const p = document.querySelector("#view-chores .starpill"), s = p.querySelector(".s").getBoundingClientRect(), r = p.getBoundingClientRect(); return { gap: parseFloat(getComputedStyle(p).columnGap), padL: parseFloat(getComputedStyle(p).paddingLeft), h: r.height, starInside: s.left >= r.left }; });
+  assert.ok(pill.gap >= 3 && pill.padL >= 5, "the star badge needs breathing room between the star and the number");
   const bal = await page.evaluate(() => { const ts = todayStr(); state.chores.filter((c) => c.personId === "p_ava").forEach((c) => { c.done = { [ts]: true }; }); return starBalance("p_ava"); });
   assert.equal(bal, 2, "only the 2 chores earn stars");
   await H.show(page, "dash");
   const dashRows = await page.evaluate(() => [...document.querySelectorAll("#view-dash .cs")].map((e) => e.textContent));
-  assert.ok(dashRows.includes("") && dashRows.includes("+1⭐"), "Home shows +1⭐ for chores and nothing for tasks");
+  assert.ok(dashRows.includes("⭐1"), "Home shows a star badge for chores");
+  const emptyShown = await page.evaluate(() => [...document.querySelectorAll("#view-dash .cs")].filter((e) => !e.textContent && e.getBoundingClientRect().width > 0).length);
+  assert.equal(emptyShown, 0, "tasks show no empty badge on Home");
   await ctx.close();
 });
 

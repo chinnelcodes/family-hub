@@ -217,7 +217,11 @@
   .kidcard .crow.done .chk{background:var(--good);border-color:var(--good);color:#06251a}
   .kidcard .crow.done .ct{text-decoration:line-through;color:var(--dim)}
   .kidcard .crow .ct{flex:1;font-size:.95rem}
-  .kidcard .crow .cs{font-size:.72rem;font-weight:700;background:var(--warn);color:#2a1e00;padding:2px 7px;border-radius:999px}
+  .kidcard .crow .cs{flex:0 0 auto}.kidcard .crow .cs:empty{display:none}
+  /* star badge: a star, a little space, then how many */
+  .starpill{display:inline-flex;align-items:center;gap:4px;font-size:.75rem;font-weight:700;line-height:1;padding:4px 9px 4px 7px;border-radius:999px;background:color-mix(in srgb,var(--warn) 30%,var(--panel));color:var(--text);white-space:nowrap;vertical-align:middle}
+  .starpill .s{font-size:.85em}
+  .mini .starpill{margin-left:6px;font-size:.7rem;padding:3px 8px 3px 6px}
   .kidcard .empty-mini{color:var(--dim);font-size:.85rem;padding:8px 0}
 
   .sec-head{display:flex;align-items:center;justify-content:space-between;margin:4px 2px 10px}
@@ -280,8 +284,13 @@
   .rview ul{margin:6px 0 0;padding-left:20px}.rview ul li{margin:0 0 4px}
   .rview.cook ol li,.rview.cook ul li{cursor:pointer;font-size:1.05rem}
   .rview.cook li.done{text-decoration:line-through;opacity:.45}
-  .mealrec{flex:1;min-width:0;text-align:left;display:flex;flex-direction:column;justify-content:center;gap:1px;padding:7px 12px;border-radius:12px;background:color-mix(in srgb,var(--accent) 14%,var(--panel2));border:1.5px solid var(--accent);color:var(--text)}
-  .mealrec b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mealrec span{font-size:.75rem;color:var(--dim)}
+  /* a planned recipe: a filled tile (photo, name, Cook) so it doesn't look like today's outlined card */
+  .mealrec{flex:1;min-width:0;text-align:left;display:flex;align-items:center;gap:10px;padding:6px 8px 6px 6px;border-radius:12px;background:color-mix(in srgb,var(--warn) 16%,var(--panel2));border:1px solid color-mix(in srgb,var(--warn) 30%,var(--line));color:var(--text)}
+  .mealrec .mrimg{flex:0 0 auto;width:34px;height:34px;border-radius:9px;background:color-mix(in srgb,var(--warn) 30%,var(--panel));display:flex;align-items:center;justify-content:center;overflow:hidden;color:var(--text)}
+  .mealrec .mrimg img{width:100%;height:100%;object-fit:cover}.mealrec .mrimg svg{width:20px;height:20px}
+  .mealrec .mrtxt{flex:1;min-width:0;display:flex;flex-direction:column}
+  .mealrec b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mealrec .mrsub{font-size:.75rem;color:var(--dim)}
+
   #meal_today{scroll-margin-top:8px}
   .rcard{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px}
   .rtags{display:flex;flex-wrap:wrap;gap:5px}
@@ -688,7 +697,7 @@ function greeting(){var h=new Date().getHours();if(h<12)return "Good morning";if
 function daysUntil(dateStr){var t=new Date();t.setHours(0,0,0,0);var d=parseDate(dateStr);d.setHours(0,0,0,0);return Math.round((d-t)/86400000);}
 
 /* star balance per person */
-function starTag(c){return +c.stars?'+'+(+c.stars)+'\u2b50':'';}   // tasks (0 stars) show no star label
+function starTag(c){return +c.stars?'<span class="starpill" title="Earns '+(+c.stars)+' star'+(+c.stars===1?'':'s')+'"><span class="s">\u2b50</span>'+(+c.stars)+'</span>':'';}   // tasks (0 stars) show no star label
 function starBalance(pid){
   var earned=0,spent=0;
   state.chores.forEach(function(c){
@@ -1455,7 +1464,7 @@ function renderChores(){
       var done=!!choreDoneKey(c,ts);
       var it=el("div","item"+(done?" done":""));
       var daysLbl=choreLabel(c);
-      it.innerHTML='<div class="chk">'+(done?"✓":"")+'</div><div class="txt"><div>'+esc(c.title)+(dueToday?"":' <span class="mini">(not today)</span>')+'</div><div class="mini">'+esc(daysLbl)+(+c.stars?' · +'+(+c.stars)+'⭐':'')+'</div></div>'+(pm?'<span class="x">✎</span>':'');
+      it.innerHTML='<div class="chk">'+(done?"✓":"")+'</div><div class="txt"><div>'+esc(c.title)+(dueToday?"":' <span class="mini">(not today)</span>')+'</div><div class="mini">'+esc(daysLbl)+starTag(c)+'</div></div>'+(pm?'<span class="x">✎</span>':'');
       it.querySelector(".chk").onclick=function(e){e.stopPropagation();toggleChore(c.id,ts);};
       if(pm)it.querySelector(".x").onclick=function(e){e.stopPropagation();choreModal(c);};
       card.appendChild(it);
@@ -1472,7 +1481,7 @@ function renderChores(){
     var by=(function(k){return k?c.doneBy[k]:null;})(choreDoneKey(c,ts,true));
     var daysLbl=choreLabel(c);
     var it=el("div","item"+(by?" done":""));
-    it.innerHTML='<div class="chk">'+(by?"✓":"")+'</div><div class="txt"><div>'+esc(c.title)+(by?' <span class="mini">'+esc(personName(by))+'</span>':'')+'</div><div class="mini">'+esc(daysLbl)+(+c.stars?' · +'+(+c.stars)+'⭐':'')+'</div></div>'+(pm?'<span class="x">✎</span>':'');
+    it.innerHTML='<div class="chk">'+(by?"✓":"")+'</div><div class="txt"><div>'+esc(c.title)+(by?' <span class="mini">'+esc(personName(by))+'</span>':'')+'</div><div class="mini">'+esc(daysLbl)+starTag(c)+'</div></div>'+(pm?'<span class="x">✎</span>':'');
     it.querySelector(".chk").onclick=function(e){e.stopPropagation();claimOpenChore(c.id,ts);};
     if(pm)it.querySelector(".x").onclick=function(e){e.stopPropagation();choreModal(c);};
     ocard.appendChild(it);
@@ -1581,7 +1590,7 @@ function importChoresText(text){
   var data;try{data=JSON.parse(text);}catch(e){return {error:"That file isn\u2019t a chores file (it couldn\u2019t be read)."};}
   var list=Array.isArray(data)?data:(data&&data.chores);
   if(!Array.isArray(list))return {error:"That file has no chores in it."};
-  var added=0,skipped=0,unknown={};
+  var added=0,updated=0,skipped=0,unknown={};
   list.forEach(function(c){
     var title=String((c&&c.title)||"").trim();if(!title)return;
     var who=Array.isArray(c.who)?c.who:[c.who];
@@ -1590,21 +1599,26 @@ function importChoresText(text){
     if(freq==="days"&&days.length===7)freq="daily";
     who.forEach(function(n){
       var p=findPersonByName(n);if(!p){if(n)unknown[n]=1;return;}
-      if(state.chores.some(function(x){return x.personId===p.id&&x.title.trim().toLowerCase()===title.toLowerCase();})){skipped++;return;}
-      state.chores.push({id:uid(),title:title,personId:p.id,stars:c.stars!=null?+c.stars||0:1,days:days,freq:freq,done:{},doneBy:{}});added++;
+      var stars=c.stars!=null?+c.stars||0:1;
+      var have=state.chores.filter(function(x){return x.personId===p.id&&x.title.trim().toLowerCase()===title.toLowerCase();})[0];
+      if(have){   // already there: take the file's stars and schedule, keep what's been ticked off
+        if((+have.stars||0)!==stars||choreFreq(have)!==freq||(have.days||[]).join()!==days.join()){have.stars=stars;have.freq=freq;have.days=days.slice();updated++;}else skipped++;
+        return;
+      }
+      state.chores.push({id:uid(),title:title,personId:p.id,stars:stars,days:days,freq:freq,done:{},doneBy:{}});added++;
     });
   });
-  if(added)save();
-  return {added:added,skipped:skipped,unknown:Object.keys(unknown)};
+  if(added||updated)save();
+  return {added:added,updated:updated,skipped:skipped,unknown:Object.keys(unknown)};
 }
 function choreImportModal(){
-  openModal("Import chores",'<div class="hint">Choose a chores file. Each chore goes to the family members it names; anything someone already has is skipped.</div><button type="button" class="btn primary" id="ci_file" style="margin-top:12px">Choose chores file\u2026</button><div class="hint" id="ci_msg" style="margin-top:10px"></div>',null,null);
+  openModal("Import chores",'<div class="hint">Choose a chores file. Each chore goes to the family members it names. Chores someone already has get the file\u2019s stars and schedule; what\u2019s been ticked off stays.</div><button type="button" class="btn primary" id="ci_file" style="margin-top:12px">Choose chores file\u2026</button><div class="hint" id="ci_msg" style="margin-top:10px"></div>',null,null);
   setTimeout(function(){var b=document.getElementById("ci_file");if(!b)return;b.onclick=function(){
     var f=document.createElement("input");f.type="file";f.accept=".json,application/json";
     f.onchange=function(){var file=f.files&&f.files[0];if(!file)return;var rd=new FileReader();rd.onload=function(){
       var r=importChoresText(String(rd.result||"")),m=document.getElementById("ci_msg");
       if(r.error){if(m)m.textContent=r.error;return;}
-      var parts=[r.added+" chore"+(r.added===1?"":"s")+" added"];if(r.skipped)parts.push(r.skipped+" already there");
+      var parts=[r.added+" chore"+(r.added===1?"":"s")+" added"];if(r.updated)parts.push(r.updated+" updated");if(r.skipped)parts.push(r.skipped+" already up to date");
       var txt=parts.join(", ")+"."+(r.unknown.length?" No family member called "+r.unknown.join(", ")+", so those were left out (add them in Settings, then import again).":"");
       closeModal();render();infoModal(txt);
     };rd.readAsText(file);};f.click();
@@ -1967,7 +1981,8 @@ function renderMeals(){
       })(ds,slot[0],inp,pick,DOW[d.getDay()]+" "+slot[1]);
       wrap.appendChild(lab);
       if(curRec){   // a recipe: show it as a card you can tap to cook
-        var rb=el("button","mealrec");rb.type="button";rb.innerHTML='<b>'+esc(curRec.name)+'</b><span>Tap to cook</span>';
+        var rb=el("button","mealrec");rb.type="button";rb.innerHTML='<span class="mrimg">'+ICON_MEALS+'</span><span class="mrtxt"><b>'+esc(curRec.name)+'</b><span class="mrsub">Tap to cook</span></span>';
+        if(curRec.photoId)(function(rb,id){recipePhoto(id,true).then(function(u){if(u){var b=rb.querySelector(".mrimg");if(b)b.innerHTML='<img alt="" src="'+u+'">';}});})(rb,curRec.photoId);
         (function(r){rb.onclick=function(){recipeView(r,{cook:true});};})(curRec);
         wrap.appendChild(rb);
       }else wrap.appendChild(inp);
