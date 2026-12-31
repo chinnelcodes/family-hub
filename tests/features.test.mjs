@@ -265,8 +265,10 @@ test("meal picker: search, pick a recipe, or type your own", async () => {
   await H.show(page, "meals");
   // pick from the list with search
   await page.locator("#meal_today .iconbtn").nth(1).click();   // Lunch
+  await page.waitForSelector("#mp_list button");   // the list is drawn just after the window opens
   await page.locator("#mp_q").fill("tzatz");
   const rows = page.locator("#mp_list button");
+  await page.waitForFunction(() => document.querySelectorAll("#mp_list button").length === 1, null, { timeout: 3000 }).catch(() => {});
   assert.equal(await rows.count(), 1, "search should narrow the list to Tzatziki");
   assert.match(await rows.first().innerText(), /tzatziki/i);
   await rows.first().click();
