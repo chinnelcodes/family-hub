@@ -707,7 +707,7 @@ function render(){
   if(fn)fn();
 }
 function switchView(v){
-  if(v==="cal"&&current!=="cal")calCursor=new Date();   // the calendar always opens on today
+  if(v==="cal"&&current!=="cal"){calCursor=new Date();if(typeof gcalTick==="function")gcalTick(60000);}   // the calendar always opens on today, freshly synced
   current=v;
   var tabs=document.querySelectorAll("#tabs button");
   tabs.forEach(function(b){b.classList.toggle("active",b.dataset.view===v);});
@@ -2922,7 +2922,12 @@ window.addEventListener("resize",function(){
   if(twoColActive()!==lastTwoCol)renderDash();
 });
 updateWeather();setInterval(updateWeather,15*60000);
-fetchGcal(false);setInterval(function(){fetchGcal(false);},10*60000);
+/* Google Calendar: every 3 min while the hub is on screen, plus right away when you come back to it */
+var gcalLast=0;
+function gcalTick(minGap){if(document.hidden)return;if(Date.now()-gcalLast<(minGap||60000))return;gcalLast=Date.now();fetchGcal(false);}
+gcalLast=Date.now();fetchGcal(false);
+setInterval(function(){gcalTick(150000);},3*60000);
+document.addEventListener("visibilitychange",function(){if(!document.hidden)gcalTick(60000);});
 if(syncOn())cloudPull(true);
 if((state.recipes||[]).length&&(Date.now()-(state._recipesExportAt||0)>7*86400000))exportRecipes();
 if(!state._wbLast){var _o=dashOrder();var _wi=_o.indexOf("whiteboard");if(_wi>=0){_o.splice(_wi,1);_o.push("whiteboard");state.settings.dashOrder=_o;}state._wbLast=true;save();}
