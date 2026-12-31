@@ -1727,12 +1727,13 @@ function renderRecipes(){
         var ni=recipeLines(r.ingredients).length,ns=recipeLines(r.steps).length;
         var meta=[ni?ni+" ingredient"+(ni>1?"s":""):"",ns?ns+" step"+(ns>1?"s":""):""].filter(Boolean).join(" · ");
         var hits=words.length?recipeLines(r.ingredients).filter(function(l){var x=l.toLowerCase();return words.some(function(w){return x.indexOf(w)>=0;});}):[];
-        c.innerHTML=(r.photoId?'<img class="rthumb" alt="">':'')+'<div class="flex-between" style="margin-bottom:4px"><div style="font-weight:600">'+esc(r.name)+'</div><span class="x" title="Edit">✎</span></div>'+
+        var pm=r.photoId&&privItems[r.photoId],tu=pm&&pm.thumbUrl;
+        c.innerHTML=(r.photoId?'<img class="rthumb" alt=""'+(tu?' src="'+tu+'"':'')+'>':'')+'<div class="flex-between" style="margin-bottom:4px"><div style="font-weight:600">'+esc(r.name)+'</div><span class="x" title="Edit">✎</span></div>'+
           (tagsHtml?'<div class="rtags">'+tagsHtml+'</div>':'')+
           (hits.length?'<div class="rmeta"><b>Has:</b> '+hits.slice(0,4).map(esc).join(" · ")+(hits.length>4?" \u2026":"")+'</div>':(meta?'<div class="rmeta">'+meta+'</div>':''))+
           (r.note&&!hits.length?'<div class="rnote">'+esc(r.note)+'</div>':'');
         c.onclick=function(){recipeView(r);};
-        if(r.photoId)(function(c,r){recipePhoto(r.photoId,true).then(function(u){var im=c.querySelector(".rthumb");if(im&&u)im.src=u;else if(im)im.remove();});})(c,r);
+        if(r.photoId&&!tu)(function(c,r){recipePhoto(r.photoId,true).then(function(u){var im=c.querySelector(".rthumb");if(im&&u)im.src=u;else if(im)im.remove();});})(c,r);
         c.querySelector(".x").onclick=function(e){e.stopPropagation();recipeModal(r);};
         cards.appendChild(c);
       });
@@ -1968,7 +1969,9 @@ function recipeView(r,opts){
 function recipePhoto(id,thumb){
   if(!id||!mediaReady())return Promise.resolve(null);
   var m=privItems[id];
-  return (m?Promise.resolve(m):fetchPrivateMedia(true).then(function(){return privItems[id];})).then(function(m){
+  // one shared list request for all the cards, not one per recipe
+  var wait=m?Promise.resolve():(privListP||(Date.now()-privListAt<60000?Promise.resolve():fetchPrivateMedia(true)));
+  return wait.then(function(){return privItems[id];}).then(function(m){
     if(!m)return null;return thumb?ensureThumb(m):ensureUrl(m);
   }).catch(function(){return null;});
 }
@@ -2785,6 +2788,18 @@ var MEDIA_CHUNK=4*1024*1024;            // 4 MB of file per encrypted part (~5.6
 var MEDIA_MAX_VIDEO=300*1024*1024;      // 300 MB per video
 var privItems={};                        // id -> item (keeps decrypted URLs across refreshes)
 var privListAt=0,privListP=null,privList=[];
+/* recipe photo details are remembered on this device, so recipe cards can show their photos without waiting for the media list */
+var RECIPE_MEDIA_KEY="familyHub.recipeMedia";
+try{(JSON.parse(localStorage.getItem(RECIPE_MEDIA_KEY)||"[]")||[]).forEach(function(o){if(o&&o.id&&!privItems[o.id])privItems[o.id]={priv:true,id:o.id,type:"image",mime:o.mime||"image/jpeg",parts:o.parts||1,thumb:!!o.thumb,added:0,kind:"recipe",orient:"l",url:null,thumbUrl:null};});}catch(e){}
+function saveRecipeMedia(list){try{localStorage.setItem(RECIPE_MEDIA_KEY,JSON.stringify(list.filter(function(m){return m&&m.kind==="recipe";}).map(function(m){return {id:m.id,mime:m.mime,parts:m.parts,thumb:m.thumb};})));}catch(e){}}
+/* quietly save every recipe photo onto this device (they're small), so they open instantly next time */
+var recipeWarmOn=false;
+function warmRecipePhotos(){
+  if(recipeWarmOn||!mediaReady()||onMobileData()||navigator.onLine===false)return;
+  var keys=[];Object.keys(privItems).forEach(function(id){var m=privItems[id];if(m&&m.kind==="recipe"){if(m.thumb)keys.push([id,"t"]);for(var i=0;i<m.parts;i++)keys.push([id,i]);}});
+  if(!keys.length)return;recipeWarmOn=true;var i=0;
+  (function next(){if(i>=keys.length){recipeWarmOn=false;return;}var k=keys[i++];getPart(k[0],k[1]).catch(function(){}).then(function(){setTimeout(next,30);});})();
+}
 var videoUrlQueue=[],imageUrlQueue=[];
 function mediaStoreMode(){return state.settings.mediaStore||"save";}
 function netConn(){return navigator.connection||navigator.mozConnection||navigator.webkitConnection||null;}
@@ -2854,7 +2869,7 @@ function postScript(params,body,tries){
     .catch(function(e){if(tries>1)return new Promise(function(r){setTimeout(r,1500);}).then(function(){return postScript(params,body,tries-1);});throw e;});
 }
 function getPart(id,part){
-  var k=id+"_"+part,keep=mediaStoreMode()==="save";
+  var k=id+"_"+part,keep=mediaStoreMode()==="save"||!!(privItems[id]&&privItems[id].kind==="recipe");   // recipe photos are always kept: they're small
   if(!keep&&streamPaused())return Promise.reject(new Error("Paused on mobile data"));
   return (keep?idbGet(k):Promise.resolve(null)).then(function(c){
     if(c)return c;
@@ -2905,6 +2920,7 @@ function fetchPrivateMedia(force){
       }).catch(function(){return null;}); // wrong passphrase or damaged item: skip it
     }));
   }).then(function(list){
+    saveRecipeMedia(list);setTimeout(warmRecipePhotos,2000);
     privList=list.filter(function(m){return m&&m.kind!=="recipe";}).sort(function(a,b){return b.added-a.added;});   // recipe photos stay out of Photos and the slideshow
     privListAt=Date.now();privListP=null;setTimeout(warmCache,3000);return privList;
   }).catch(function(){privListP=null;return privList;});
