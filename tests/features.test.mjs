@@ -201,25 +201,43 @@ test("Home: a saved section order from before Today's Meals existed gets it afte
 });
 
 // ---------------- Countdowns ----------------
-test("countdowns can use any emoji from the phone's keyboard", async () => {
+test("countdowns: a short preset list, any emoji from the keyboard, and the last 2 new ones remembered", async () => {
   const { page, ctx } = await hub("phone");
-  await page.evaluate(() => { state.countdowns = []; countdownModal(); });
+  const save = () => page.locator("#modal .actions .btn.primary").last().click();
+  const buttons = () => page.evaluate(() => [...document.querySelectorAll("#cd_emo .emob")].map((b) => b.dataset.e));
+  await page.evaluate(() => { state.countdowns = []; state.settings.cdRecentEmoji = []; countdownModal(); });
+  const presets = await buttons();
+  assert.ok(presets.length <= 8, "at most 8 presets (" + presets.length + ")");
+  // a keyboard emoji
   await page.fill("#cd_title", "Trip to Japan");
   await page.fill("#cd_emo_any", "🗾");
   assert.equal(await page.locator("#cd_emo .emob.primary").count(), 0, "typing an emoji unselects the preset");
-  await page.locator("#modal .actions .btn.primary").last().click();
+  await save();
   assert.equal(await page.evaluate(() => state.countdowns[0].emoji), "🗾");
-  // editing shows it again, and multi-part emoji stay whole
+  // next time it's in the list, selected when editing that countdown
   await page.evaluate(() => countdownModal(state.countdowns[0]));
-  assert.equal(await page.inputValue("#cd_emo_any"), "🗾");
-  await page.fill("#cd_emo_any", "👨‍👩‍👧‍👦🎈");
-  await page.locator("#cd_emo_any").dispatchEvent("input");
-  assert.equal(await page.inputValue("#cd_emo_any"), "👨‍👩‍👧‍👦", "keeps just the first emoji, whole");
-  // picking a preset clears the typed one
+  assert.deepEqual(await buttons(), presets.concat(["🗾"]));
+  assert.equal(await page.locator("#cd_emo .emob.primary").getAttribute("data-e"), "🗾");
+  assert.equal(await page.inputValue("#cd_emo_any"), "");
+  await page.evaluate(() => closeModal());
+  // two more new ones: only the last 2 are kept, newest first; multi-part emoji stay whole
+  for (const e of ["🦕", "👨‍👩‍👧‍👦🎈"]) {
+    await page.evaluate(() => countdownModal());
+    await page.fill("#cd_emo_any", e);
+    await page.locator("#cd_emo_any").dispatchEvent("input");
+    await save();
+  }
+  assert.equal(await page.evaluate(() => state.countdowns[2].emoji), "👨‍👩‍👧‍👦", "keeps just the first emoji, whole");
+  await page.evaluate(() => countdownModal());
+  assert.deepEqual(await buttons(), presets.concat(["👨‍👩‍👧‍👦", "🦕"]));
+  // a preset doesn't push anything out
   await page.locator("#cd_emo .emob").first().click();
   assert.equal(await page.inputValue("#cd_emo_any"), "");
-  await page.locator("#modal .actions .btn.primary").last().click();
-  assert.equal(await page.evaluate(() => state.countdowns[0].emoji), await page.evaluate(() => CD_EMOJI[0]));
+  await save();
+  assert.deepEqual(await page.evaluate(() => cdRecent()), ["👨‍👩‍👧‍👦", "🦕"]);
+  // an old countdown whose emoji is neither a preset nor recent shows it in the ＋ box
+  await page.evaluate(() => countdownModal({ id: "old", title: "Old", date: todayStr(), emoji: "🎸" }));
+  assert.equal(await page.inputValue("#cd_emo_any"), "🎸");
   await ctx.close();
 });
 
@@ -519,6 +537,41 @@ test("task list bonus: finishing every task that day earns the bonus (only all o
   // 0 turns it off
   await page.evaluate(() => { state.settings.taskBonus = 0; state.taskBonuses = {}; save(); render(); });
   assert.equal(await page.locator("#view-dash .taskbonus").count(), 0);
+  await ctx.close();
+});
+
+test("Chores tab: + adds either a chore (with stars) or a task (no stars)", async () => {
+  const { page, ctx } = await hub("phone");
+  await kids(page);
+  await H.show(page, "chores");
+  const plus = page.locator("#view-chores button[aria-label='Add a chore or task']");
+  assert.equal((await plus.innerText()).trim(), "+");
+  // a task: no stars field, saved with 0 stars
+  await plus.click();
+  await page.click("#ak_task");
+  assert.equal(await page.locator("#modal h3").innerText(), "New Task");
+  assert.equal(await page.locator("#c_stars").isVisible(), false, "tasks have no stars");
+  await page.fill("#c_title", "Brush teeth");
+  await page.selectOption("#c_who", "p_ava");
+  await page.locator("#modal .actions .btn.primary").last().click();
+  // a chore: stars field, 1 by default
+  await plus.click();
+  await page.click("#ak_chore");
+  assert.equal(await page.locator("#modal h3").innerText(), "New Chore");
+  assert.equal(await page.inputValue("#c_stars"), "1");
+  await page.fill("#c_title", "Feed the fish");
+  await page.fill("#c_stars", "2");
+  await page.selectOption("#c_who", "p_ava");
+  await page.locator("#modal .actions .btn.primary").last().click();
+  const got = await page.evaluate(() => state.chores.map((c) => [c.title, c.stars]));
+  assert.deepEqual(got, [["Brush teeth", 0], ["Feed the fish", 2]]);
+  // editing a task opens as a task; switching it to a chore brings back stars
+  await page.evaluate(() => choreModal(state.chores[0]));
+  assert.equal(await page.locator("#modal h3").innerText(), "Edit Task");
+  await page.locator("#c_kind button[data-k='chore']").click();
+  assert.equal(await page.locator("#c_stars").isVisible(), true);
+  await page.locator("#modal .actions .btn.primary").last().click();
+  assert.equal(await page.evaluate(() => state.chores[0].stars), 1);
   await ctx.close();
 });
 
