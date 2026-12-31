@@ -688,6 +688,7 @@ function greeting(){var h=new Date().getHours();if(h<12)return "Good morning";if
 function daysUntil(dateStr){var t=new Date();t.setHours(0,0,0,0);var d=parseDate(dateStr);d.setHours(0,0,0,0);return Math.round((d-t)/86400000);}
 
 /* star balance per person */
+function starTag(c){return +c.stars?'+'+(+c.stars)+'\u2b50':'';}   // tasks (0 stars) show no star label
 function starBalance(pid){
   var earned=0,spent=0;
   state.chores.forEach(function(c){
@@ -1031,7 +1032,7 @@ function buildSection(key,ts){
       openCh.forEach(function(c){
         var by=(function(k){return k?c.doneBy[k]:null;})(choreDoneKey(c,ts,true));
         var row=el("div","crow"+(by?" done":""));
-        row.innerHTML='<div class="chk">'+(by?"✓":"")+'</div><div class="ct">'+esc(c.title)+(by?' <span class="mini">'+esc(personName(by))+'</span>':'')+'</div><div class="cs">+'+(+c.stars||0)+'⭐</div>';
+        row.innerHTML='<div class="chk">'+(by?"✓":"")+'</div><div class="ct">'+esc(c.title)+(by?' <span class="mini">'+esc(personName(by))+'</span>':'')+'</div><div class="cs">'+starTag(c)+'</div>';
         row.querySelector(".chk").onclick=function(){claimOpenChore(c.id,ts);};
         oc.appendChild(row);
       });
@@ -1047,7 +1048,7 @@ function buildSection(key,ts){
       mine.forEach(function(c){
         var d=!!choreDoneKey(c,ts);
         var row=el("div","crow"+(d?" done":""));
-        row.innerHTML='<div class="chk">'+(d?"✓":"")+'</div><div class="ct">'+esc(c.title)+'</div><div class="cs">+'+(+c.stars||0)+'⭐</div>';
+        row.innerHTML='<div class="chk">'+(d?"✓":"")+'</div><div class="ct">'+esc(c.title)+'</div><div class="cs">'+starTag(c)+'</div>';
         row.querySelector(".chk").onclick=function(){toggleChore(c.id,ts);};
         card.appendChild(row);
       });
@@ -1454,7 +1455,7 @@ function renderChores(){
       var done=!!choreDoneKey(c,ts);
       var it=el("div","item"+(done?" done":""));
       var daysLbl=choreLabel(c);
-      it.innerHTML='<div class="chk">'+(done?"✓":"")+'</div><div class="txt"><div>'+esc(c.title)+(dueToday?"":' <span class="mini">(not today)</span>')+'</div><div class="mini">'+esc(daysLbl)+' · +'+(+c.stars||0)+'⭐</div></div>'+(pm?'<span class="x">✎</span>':'');
+      it.innerHTML='<div class="chk">'+(done?"✓":"")+'</div><div class="txt"><div>'+esc(c.title)+(dueToday?"":' <span class="mini">(not today)</span>')+'</div><div class="mini">'+esc(daysLbl)+(+c.stars?' · +'+(+c.stars)+'⭐':'')+'</div></div>'+(pm?'<span class="x">✎</span>':'');
       it.querySelector(".chk").onclick=function(e){e.stopPropagation();toggleChore(c.id,ts);};
       if(pm)it.querySelector(".x").onclick=function(e){e.stopPropagation();choreModal(c);};
       card.appendChild(it);
@@ -1471,7 +1472,7 @@ function renderChores(){
     var by=(function(k){return k?c.doneBy[k]:null;})(choreDoneKey(c,ts,true));
     var daysLbl=choreLabel(c);
     var it=el("div","item"+(by?" done":""));
-    it.innerHTML='<div class="chk">'+(by?"✓":"")+'</div><div class="txt"><div>'+esc(c.title)+(by?' <span class="mini">'+esc(personName(by))+'</span>':'')+'</div><div class="mini">'+esc(daysLbl)+' · +'+(+c.stars||0)+'⭐</div></div>'+(pm?'<span class="x">✎</span>':'');
+    it.innerHTML='<div class="chk">'+(by?"✓":"")+'</div><div class="txt"><div>'+esc(c.title)+(by?' <span class="mini">'+esc(personName(by))+'</span>':'')+'</div><div class="mini">'+esc(daysLbl)+(+c.stars?' · +'+(+c.stars)+'⭐':'')+'</div></div>'+(pm?'<span class="x">✎</span>':'');
     it.querySelector(".chk").onclick=function(e){e.stopPropagation();claimOpenChore(c.id,ts);};
     if(pm)it.querySelector(".x").onclick=function(e){e.stopPropagation();choreModal(c);};
     ocard.appendChild(it);
@@ -1517,7 +1518,7 @@ function choreStarterModal(openOnly){
       box.innerHTML=LIST.length?"":'<div class="mini">The starter set is empty. Add chores below.</div>';
       LIST.forEach(function(s,i){
         var wrap=el("div","swrow"),row=el("div","swfg");
-        row.innerHTML='<label style="display:flex;align-items:center;gap:10px;flex:1;min-width:0"><input type="checkbox" class="cst" data-i="'+i+'"'+(unticked[s[0]]?'':' checked')+'><span style="flex:1;min-width:0">'+esc(s[0])+'<span class="mini" style="display:block">'+esc(dl(s[1]))+'</span></span><span class="pill" style="background:var(--warn);color:#2a1e00;flex:0 0 auto">+'+s[2]+'⭐</span></label>';
+        row.innerHTML='<label style="display:flex;align-items:center;gap:10px;flex:1;min-width:0"><input type="checkbox" class="cst" data-i="'+i+'"'+(unticked[s[0]]?'':' checked')+'><span style="flex:1;min-width:0">'+esc(s[0])+'<span class="mini" style="display:block">'+esc(dl(s[1]))+'</span></span>'+(s[2]?'<span class="pill" style="background:var(--warn);color:#2a1e00;flex:0 0 auto">+'+s[2]+'⭐</span>':'<span class="mini" style="flex:0 0 auto">Task</span>')+'</label>';
         var rm=el("button","iconbtn rmx","✕");rm.type="button";rm.title="Remove from the starter set";rm.setAttribute("aria-label","Remove "+s[0]+" from the starter set");rm.style.cssText="width:32px;height:32px;font-size:.85rem;flex:0 0 auto";
         rm.onclick=function(){removeAt(i);};
         var sd=el("button","swdel","Delete");sd.type="button";sd.setAttribute("aria-label","Delete "+s[0]);sd.onclick=function(){removeAt(i);};
@@ -1636,6 +1637,7 @@ function choreModal(c){
     '<label class="fld">Chore</label><input class="in" id="c_title" value="'+esc(c.title||"")+'">'+
     '<label class="fld">Who</label><select class="in" id="c_who">'+opts+'</select>'+
     '<label class="fld">Stars each time it\u2019s done</label><input class="in" type="number" min="0" id="c_stars" value="'+(c.stars!=null?c.stars:1)+'">'+
+    '<div class="hint" style="margin-top:4px">Set to 0 for a task, like a bedtime routine, that doesn\u2019t earn stars.</div>'+
     '<label class="fld">How often</label><div class="seg" id="c_freq"><button type="button" data-f="daily">Every day</button><button type="button" data-f="weekly">Once a week</button><button type="button" data-f="days">Certain days</button></div>'+
     '<div class="hint" id="c_fhint" style="margin-top:8px"></div>'+
     '<div id="c_dayswrap"><label class="fld">Days</label><div class="row" id="c_days">'+dayBtns+'</div></div>',

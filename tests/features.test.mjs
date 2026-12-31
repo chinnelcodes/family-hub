@@ -345,6 +345,7 @@ test("chores import: each chore goes to the kids it names (first name is enough)
   const file = readFileSync(new URL("./fixtures/chores.json", import.meta.url), "utf8");
   const r = await page.evaluate((t) => importChoresText(t), file);
   assert.deepEqual(r, { added: 17, skipped: 0, unknown: [] });
+  assert.equal(await page.evaluate(() => state.chores.find((c) => c.title === "Tidy Room").stars), 0, "tasks import with 0 stars");
   const per = await page.evaluate(() => Object.fromEntries(state.people.map((p) => [p.name.split(" ")[0], state.chores.filter((c) => c.personId === p.id).map((c) => c.title)])));
   assert.equal(per.Ben.length, 7);
   assert.equal(per.Ava.length, 5);
@@ -430,6 +431,23 @@ async function swipeRow(page, name, dx) {
   }, { name, dx });
   await page.waitForTimeout(250);
 }
+
+test("tasks (0 stars) show no star label and earn nothing; chores show +1⭐", async () => {
+  const { page, ctx } = await hub("phone");
+  await kids(page);
+  await page.evaluate((t) => importChoresText(t), readFileSync(new URL("./fixtures/chores.json", import.meta.url), "utf8"));
+  await H.show(page, "chores");
+  const rows = await page.evaluate(() => [...document.querySelectorAll("#view-chores .item")].map((r) => r.innerText.replace(/\s+/g, " ")));
+  const tidy = rows.find((r) => /Tidy Room/.test(r)), dish = rows.find((r) => /Load dishwasher/.test(r));
+  assert.doesNotMatch(tidy, /⭐/, "a task has no star label: " + tidy);
+  assert.match(dish, /\+1⭐/);
+  const bal = await page.evaluate(() => { const ts = todayStr(); state.chores.filter((c) => c.personId === "p_ava").forEach((c) => { c.done = { [ts]: true }; }); return starBalance("p_ava"); });
+  assert.equal(bal, 2, "only the 2 chores earn stars");
+  await H.show(page, "dash");
+  const dashRows = await page.evaluate(() => [...document.querySelectorAll("#view-dash .cs")].map((e) => e.textContent));
+  assert.ok(dashRows.includes("") && dashRows.includes("+1⭐"), "Home shows +1⭐ for chores and nothing for tasks");
+  await ctx.close();
+});
 
 test("starter chore set on a phone: a short swipe snaps back; a swipe left shows Delete; edit mode has Delete too", async () => {
   const { page, ctx } = await hub("phone", { touch: true });
