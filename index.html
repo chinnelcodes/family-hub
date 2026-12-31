@@ -408,7 +408,7 @@ function defaults(){
       verseMode:"both",esvApiKey:"",
       saverMins:5,saverSecs:8,pairPortraits:true,
       allowanceStars:5,allowanceAmount:5,currency:"$",
-      gcalToken:"",gcalDays:90,gcalShow:null,calOwner:{},calLabel:{},calPrivate:{},privateCalsOn:false,mediaStore:"save",mediaData:false,saverOn:true,
+      gcalToken:"",gcalDays:90,gcalShow:null,calOwner:{},calLabel:{},calPrivate:{},calColor:{},privateCalsOn:false,mediaStore:"save",mediaData:false,saverOn:true,
       sync:{gasUrl:"",passphrase:""},
       weather:{lat:"",lon:"",label:""}
     }
@@ -669,7 +669,9 @@ function calCustom(name){var own=state.settings.calOwner||{},lab=state.settings.
 function calDisplay(name){return calCustom(name)||name||"Google";}
 function calPerson(name){var own=state.settings.calOwner||{};if(name&&Object.prototype.hasOwnProperty.call(own,name))return (own[name]==="none"||own[name]==="label")?null:personById(own[name]);var n=(name||"").trim().toLowerCase();if(!n)return null;for(var i=0;i<state.people.length;i++){var pn=(state.people[i].name||"").trim().toLowerCase();if(pn&&(n===pn||n.indexOf(pn+" ")===0))return state.people[i];}return null;}
 function evWho(ev){if(ev.readOnly){var cp=calPerson(ev.source);return cp?cp.name:calDisplay(ev.source);}return personName(ev.personId);}
-function colorForCal(name){var cp=calPerson(name);if(cp)return cp.color;name=calCustom(name)||name||"Calendar";var h=0;for(var i=0;i<name.length;i++)h=(h*31+name.charCodeAt(i))>>>0;return PALETTE[h%PALETTE.length];}
+/* key for a calendar's chosen colour: shared by every calendar with the same custom label */
+function calColorKey(name){var lb=calCustom(name);return lb?"label:"+lb.toLowerCase():"cal:"+(name||"");}
+function colorForCal(name){var cp=calPerson(name);if(cp)return cp.color;var cc=(state.settings.calColor||{})[calColorKey(name)];if(cc)return cc;name=calCustom(name)||name||"Calendar";var h=0;for(var i=0;i<name.length;i++)h=(h*31+name.charCodeAt(i))>>>0;return PALETTE[h%PALETTE.length];}
 function colorForName(name){return colorForCal(name);}
 function fetchGcal(report){
   var s=state.settings;
@@ -2223,12 +2225,19 @@ function renderSettings(){
   gc2.appendChild(el("label","fld","Calendar labels"));
   if(!gcalNames||!gcalNames.length){gc2.appendChild(el("div","mini","Tap Sync now, then give each calendar a family member or a label of your own here."));}
   else{
-    gc2.appendChild(el("div","hint","Give each calendar to a family member, or a custom label like \u201cSchool\u201d or \u201cHockey\u201d. Calendars with the same person or label share a colour and one spot in the legend. Calendars named after someone (like \u201cEmily Chin\u201d) match on their own. Tick <b>Parents only</b> to hide a calendar from the kids\u2019 devices."));
+    gc2.appendChild(el("div","hint","Give each calendar to a family member, or a custom label like \u201cSchool\u201d or \u201cHockey\u201d. Calendars with the same person or label share a colour and one spot in the legend. Calendars named after someone (like \u201cEmily Chin\u201d) match on their own. Tap a colour swatch to change it. Tick <b>Parents only</b> to hide a calendar from the kids\u2019 devices."));
     gcalNames.forEach(function(n){
       var box=el("div","item");box.style.cssText="flex-wrap:wrap;gap:8px 10px";
       var cp=calPerson(n),own=(state.settings.calOwner||{})[n];
-      box.innerHTML='<span class="dot" style="background:'+colorForCal(n)+';width:14px;height:14px;border-radius:50%;flex:0 0 auto"></span><div class="txt" style="min-width:0;overflow:hidden;text-overflow:ellipsis">'+esc(n)+'</div>';
-      var sel=el("select","in");sel.style.cssText="max-width:180px;flex:0 0 auto;margin:0";
+      if(cp){box.innerHTML='<span class="dot" title="Uses '+esc(cp.name)+'\u2019s colour (change it under Family Members)" style="background:'+colorForCal(n)+';width:14px;height:14px;border-radius:50%;flex:0 0 auto;margin:0 9px"></span>';}
+      else{
+        var ci=el("input");ci.type="color";ci.value=colorForCal(n);ci.title="Pick a colour"+(calCustom(n)?" for everything labelled \u201c"+calCustom(n)+"\u201d":"");
+        ci.style.cssText="width:32px;height:32px;border:none;background:none;padding:0;flex:0 0 auto;cursor:pointer";
+        ci.onchange=function(){state.settings.calColor=state.settings.calColor||{};state.settings.calColor[calColorKey(n)]=ci.value;save();render();renderSettings();};
+        box.appendChild(ci);
+      }
+      box.insertAdjacentHTML("beforeend",'<div class="txt" style="min-width:0;overflow:hidden;text-overflow:ellipsis">'+esc(n)+'</div>');
+      var sel=el("select","in");sel.style.cssText="width:auto;min-width:160px;max-width:210px;flex:0 0 auto;margin:0;font-size:.85rem;padding:6px 10px;min-height:0;height:34px;border-radius:10px";
       sel.innerHTML='<option value="none">Its Google name</option><option value="label"'+(own==="label"?" selected":"")+'>Custom label\u2026</option>'+
         '<optgroup label="Family member">'+state.people.map(function(p){return '<option value="'+p.id+'"'+(cp&&cp.id===p.id?" selected":"")+'>'+esc(p.name)+'</option>';}).join("")+'</optgroup>';
       sel.onchange=function(){state.settings.calOwner=state.settings.calOwner||{};state.settings.calOwner[n]=sel.value;save();renderSettings();
@@ -2240,7 +2249,7 @@ function renderSettings(){
       box.appendChild(pv);
       if(own==="label"){
         var li=el("input","in");li.setAttribute("data-callabel",n);li.placeholder="Label, e.g. School";li.maxLength=30;
-        li.value=(state.settings.calLabel||{})[n]||"";li.style.cssText="flex:1 1 100%;margin:0";
+        li.value=(state.settings.calLabel||{})[n]||"";li.style.cssText="flex:1 1 100%;margin:0;font-size:.9rem;padding:7px 10px;min-height:0;border-radius:10px";
         li.onchange=function(){state.settings.calLabel=state.settings.calLabel||{};state.settings.calLabel[n]=li.value.trim();save();renderSettings();};
         box.appendChild(li);
       }
