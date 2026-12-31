@@ -157,6 +157,9 @@
   .modal-bg{position:fixed;inset:0;background:rgba(5,7,15,.7);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
   .modal-bg.show{display:flex}
   .modal{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:20px;width:100%;max-width:460px;max-height:88vh;overflow-y:auto;box-shadow:var(--shadow)}
+  .modal{position:relative}
+  .modal .mx{position:absolute;top:14px;right:14px;width:30px;height:30px;border-radius:50%;background:var(--panel2);color:var(--dim);font-size:15px;line-height:30px;padding:0;text-align:center;cursor:pointer}
+  @media (max-width:760px){.modal.wxm .actions{display:none}}
   .modal h3{margin:0 0 6px}
   .modal .actions{display:flex;gap:10px;margin-top:18px}
   .modal .actions .btn{flex:1;text-align:center}
@@ -2411,7 +2414,7 @@ function importData(){
 
 /* ---------- modal ---------- */
 function openModal(title,bodyHtml,onSave,onDelete){
-  var m=$("#modal");
+  var m=$("#modal");m.className="modal";
   m.innerHTML='<h3>'+esc(title)+'</h3>'+bodyHtml;
   var act=el("div","actions");
   if(onDelete){var d=el("button","btn bad","Delete");d.onclick=onDelete;act.appendChild(d);}
@@ -2460,7 +2463,7 @@ function setPinModal(){
       if(a!==b){$("#np_err").textContent="PINs don\u2019t match.";$("#np2").value="";return;}
       setPin(a,function(){unlockParent();closeModal();renderSettings();});
     },null);
-  setTimeout(function(){var btns=document.querySelectorAll("#modal .actions .btn.primary");if(btns.length)btns[btns.length-1].textContent="Set PIN";var i=$("#np1");if(i)i.focus();},0);
+  setTimeout(function(){var btns=document.querySelectorAll("#modal .actions .btn.primary");var sb=btns.length?btns[btns.length-1]:null;if(sb)sb.textContent="Set PIN";var i=$("#np1"),j=$("#np2");if(i){i.focus();i.onkeydown=function(e){if(e.key==="Enter"&&j)j.focus();};}if(j)j.onkeydown=function(e){if(e.key==="Enter"&&sb)sb.click();};},0);
 }
 function parentToggleBtn(){
   if(!hasPin())return null;
@@ -2480,7 +2483,9 @@ function parentGate(fn){
     function(){if(!tryPin($("#pin_in").value)){$("#pin_err").textContent="Wrong PIN, try again.";$("#pin_in").value="";$("#pin_in").focus();}},null);
   setTimeout(function(){
     var btns=document.querySelectorAll("#modal .actions .btn.primary");if(btns.length)btns[btns.length-1].textContent="🔓 Unlock";
-    var i=$("#pin_in");if(i){i.focus();i.onkeydown=function(e){if(e.key==="Enter"){if(!tryPin(i.value)){$("#pin_err").textContent="Wrong PIN, try again.";i.value="";}}};}
+    var i=$("#pin_in");if(i){i.focus();i.onkeydown=function(e){if(e.key==="Enter"){if(!tryPin(i.value)){$("#pin_err").textContent="Wrong PIN, try again.";i.value="";}}};
+      // phone number pads have no Enter key: unlock as soon as the right PIN is typed
+      i.oninput=function(){$("#pin_err").textContent="";if(i.value.length>=3&&verifyPin(i.value))tryPin(i.value);};}
     var f=$("#pin_forgot");if(f)f.onclick=function(){forgotPinModal();};
   },0);
 }
@@ -2997,6 +3002,8 @@ function weatherModal(){
   }
   html+='<div class="mini" style="margin-top:10px">Weather from Open-Meteo'+(w.label?' for '+esc(w.label):'')+'. Updates every 15 minutes.</div>';
   openModal("Weather",html,null,null);
+  var wm=$("#modal");wm.classList.add("wxm");
+  var mx=el("button","mx","✕");mx.title="Close";mx.setAttribute("aria-label","Close");mx.onclick=closeModal;wm.appendChild(mx);
 }
 
 /* ---------- clock & boot ---------- */
@@ -3010,6 +3017,23 @@ function updateHubTitle(){
   try{document.title=t;}catch(_){}
   var m=document.querySelector('meta[name=apple-mobile-web-app-title]');if(m)m.setAttribute("content",t);
   var m2=document.querySelector('meta[name=application-name]');if(m2)m2.setAttribute("content",t);
+  setManifestName(t);
+}
+/* The Home Screen name comes from manifest.json, so rewrite it on the fly with the hub's own name */
+var _mfBase=null,_mfSrc=null;
+function setManifestName(t){
+  var link=document.querySelector('link[rel=manifest]');
+  if(!link||!window.fetch||!/^https?:$/.test(location.protocol))return;
+  if(!_mfBase){_mfSrc=new URL(link.getAttribute("href"),location.href).href;_mfBase=fetch(_mfSrc).then(function(r){return r.json();}).catch(function(){return null;});}
+  _mfBase.then(function(mf){
+    if(!mf)return;
+    var o=JSON.parse(JSON.stringify(mf));
+    o.name=t;o.short_name=t;
+    o.start_url=new URL(mf.start_url||".",_mfSrc).href;o.scope=new URL(mf.scope||".",_mfSrc).href;
+    o.icons=(mf.icons||[]).map(function(i){var c=JSON.parse(JSON.stringify(i));c.src=new URL(i.src,_mfSrc).href;return c;});
+    var tc=document.querySelector('meta[name=theme-color]');if(tc&&tc.content){o.theme_color=tc.content;o.background_color=tc.content;}
+    link.setAttribute("href","data:application/manifest+json,"+encodeURIComponent(JSON.stringify(o)));
+  });
 }
 setInterval(tick,1000);tick();
 setInterval(function(){
