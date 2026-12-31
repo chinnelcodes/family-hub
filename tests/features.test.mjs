@@ -1,0 +1,377 @@
+// Behaviour regression tests: the tweaks we asked for, checked in the real page in Chrome.
+// Run with:  node --test tests/*.test.mjs
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import * as H from "./helpers/browser.mjs";
+
+const RECIPES = JSON.parse(readFileSync(new URL("./fixtures/recipes.json", import.meta.url), "utf8"));
+const HTML = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+
+before(H.start);
+after(H.stop);
+
+async function hub(size = "hub", opts) {
+  const h = await H.openHub(size, opts);
+  await H.seed(h.page, { recipes: RECIPES });
+  return h;
+}
+
+// ---------------- Page settings for the Home Screen app ----------------
+test("Home Screen app: status bar style is default and the name comes from the hub name", async () => {
+  assert.match(HTML, /<meta name="apple-mobile-web-app-status-bar-style" content="default">/);
+  assert.doesNotMatch(HTML, /name="apple-mobile-web-app-title"/, "this tag made Safari ignore the hub's own name");
+  assert.match(HTML, /viewport-fit=cover/);
+  const { page, ctx } = await hub("phone");
+  await page.evaluate(() => { state.title = "Chin Hub"; save(); updateHubTitle(); });
+  await page.waitForFunction(() => document.querySelector("link[rel=manifest]").href.startsWith("data:"));
+  const mf = await page.evaluate(() => JSON.parse(decodeURIComponent(document.querySelector("link[rel=manifest]").href.split(",")[1])));
+  assert.equal(mf.name, "Chin Hub");
+  assert.equal(mf.short_name, "Chin Hub");
+  assert.match(mf.start_url, /^http/, "start_url must be a full address inside a data: manifest");
+  assert.equal(await page.title(), "Chin Hub");
+  await ctx.close();
+});
+
+// ---------------- Calendar ----------------
+test("calendar opens on Week view, on today, every time", async () => {
+  const { page, ctx } = await hub();
+  await H.show(page, "cal");
+  let r = await page.evaluate(() => ({ mode: calMode, today: calShowsToday(), active: document.querySelector("#view-cal .seg .active").textContent, todayCol: !!document.querySelector(".wkcol.today") }));
+  assert.deepEqual(r, { mode: "week", today: true, active: "Week", todayCol: true });
+  // wander off to another month in Month view, leave, come back
+  await page.evaluate(() => { calMode = "month"; calShift(3); renderCal(); });
+  await H.show(page, "dash");
+  await H.show(page, "cal");
+  r = await page.evaluate(() => ({ mode: calMode, today: calShowsToday() }));
+  assert.deepEqual(r, { mode: "week", today: true });
+  await ctx.close();
+});
+
+test("calendar has a Today button in Month, Week and Day views that jumps back to today", async () => {
+  const { page, ctx } = await hub();
+  await H.show(page, "cal");
+  for (const mode of ["month", "week", "day"]) {
+    await page.evaluate((m) => { calMode = m; calShift(2); renderCal(); }, mode);
+    const btn = page.locator("#view-cal .cal-head button", { hasText: "Today" });
+    assert.equal(await btn.count(), 1, mode + ": Today button");
+    await btn.click();
+    assert.equal(await page.evaluate(() => calShowsToday()), true, mode + ": Today should bring back today");
+  }
+  await ctx.close();
+});
+
+test("events are listed by time, all-day first", async () => {
+  const { page, ctx } = await hub("phone");
+  const order = await page.evaluate(() => eventsOn(todayStr()).map((e) => e.title));
+  assert.deepEqual(order, ["Grandma visiting", "Dentist", "Piano", "Swimming lessons at the community centre"]);
+  await H.show(page, "cal");
+  const shown = await page.evaluate(() => [...document.querySelectorAll(".wkcol.today .wkev")].map((e) => e.lastChild.textContent));
+  assert.deepEqual(shown, order, "week view shows them in the same order");
+  await ctx.close();
+});
+
+test("empty days in week view stay empty (no 'nothing planned' text)", async () => {
+  const { page, ctx } = await hub("phone");
+  await H.show(page, "cal");
+  const empties = await page.evaluate(() => [...document.querySelectorAll(".wkcol.empty")].map((c) => ({ text: c.innerText.replace(/\s+/g, " ").trim(), head: c.querySelector(".wh").innerText.replace(/\s+/g, " ").trim() })));
+  assert.ok(empties.length >= 1);
+  for (const e of empties) assert.equal(e.text, e.head, "an empty day should show only its date");
+  await ctx.close();
+});
+
+test("calendar legend lists each person and Family once", async () => {
+  const { page, ctx } = await hub();
+  await page.evaluate(() => {
+    const ts = todayStr(), me = state.people[0].name;
+    gcalCache = [
+      { title: "Soccer", date: ts, start: "5:00 PM", readOnly: true, source: "Family" },
+      { title: "Work trip", date: ts, allDay: true, readOnly: true, source: me },
+      { title: "Book club", date: ts, start: "7:00 PM", readOnly: true, source: "Book Club" },
+    ];
+  });
+  await H.show(page, "cal");
+  const chips = await page.evaluate(() => [...document.querySelectorAll("#view-cal .legend .chip")].map((c) => c.textContent.trim().toLowerCase()));
+  assert.equal(new Set(chips).size, chips.length, "duplicate in legend: " + chips.join(", "));
+  assert.ok(chips.includes("family"));
+  assert.ok(chips.includes("book club"));
+  await ctx.close();
+});
+
+test("events added in the hub are called Hub Events", async () => {
+  const { page, ctx } = await hub();
+  await H.show(page, "cal");
+  assert.equal(await page.locator("#view-cal button", { hasText: "+ Hub Event" }).count(), 1);
+  await page.evaluate(() => eventModal());
+  assert.match(await page.locator("#modal").innerText(), /Hub Event/);
+  assert.doesNotMatch(await page.locator("#modal").innerText(), /Hub note/i);
+  await ctx.close();
+});
+
+test("weather shows the real conditions (not always a sun) and a forecast", async () => {
+  const { page, ctx } = await hub("phone");
+  const r = await page.evaluate(() => ({ snow: wxInfo(73, 1).t, rain: wxInfo(61, 1).t, night: wxInfo(0, 0).i, sun: wxInfo(0, 1).i, icon: (() => { const d = document.createElement("div"); d.innerHTML = WX_ICONS[wxInfo(73, 1).i]; return document.querySelector("#wx svg").outerHTML === d.firstChild.outerHTML; })() }));
+  assert.match(r.snow, /snow/i);
+  assert.match(r.rain, /rain/i);
+  assert.equal(r.night, "moon");
+  assert.equal(r.sun, "sun");
+  assert.ok(r.icon, "the header icon should match today's weather (snow)");
+  await page.evaluate(() => weatherModal());
+  const txt = await page.locator("#modal").innerText();
+  assert.match(txt, /Feels like/);
+  assert.match(txt, /H -10° L -21°/);
+  await ctx.close();
+});
+
+// ---------------- Meals, cooking and the Home screen ----------------
+test("Meals opens scrolled to today, with earlier days above to scroll back to", async () => {
+  const { page, ctx } = await hub("phone");
+  await H.show(page, "meals");
+  await page.waitForTimeout(150);
+  const r = await page.evaluate(() => {
+    const t = document.getElementById("meal_today"), m = document.querySelector("main");
+    return { offset: t.getBoundingClientRect().top - m.getBoundingClientRect().top, scrolled: m.scrollTop };
+  });
+  assert.ok(r.offset >= 0 && r.offset < 40, "today's card should be at the top (offset " + r.offset + ")");
+  assert.ok(r.scrolled > 0, "Wednesday: Sun–Tue are above, so the page should have scrolled down");
+  await ctx.close();
+});
+
+test("a planned recipe shows as a card; tapping it opens cooking mode", async () => {
+  const { page, ctx } = await hub("phone", { before: () => { Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request: () => { window.__wake = (window.__wake || 0) + 1; return Promise.resolve({ release() { window.__wake--; } }); } } }); } });
+  await H.show(page, "meals");
+  const card = page.locator("#meal_today .mealrec");
+  assert.equal(await card.count(), 1);
+  assert.match(await card.innerText(), new RegExp(RECIPES[0].name + "[\\s\\S]*Tap to cook"));
+  assert.equal(await page.locator("#meal_today input").first().inputValue(), "Toast and eggs", "typed meals stay editable");
+  await card.click();
+  assert.equal(await page.evaluate(() => [cooking, !!document.querySelector("#modal .rview.cook")]).then(String), "true,true");
+  const step = page.locator("#modal .rview ol li").first();
+  await step.click();
+  assert.equal(await step.getAttribute("class"), "done", "tapping a step ticks it off");
+  await step.click();
+  assert.notEqual(await step.getAttribute("class"), "done", "tapping again unticks it");
+  assert.equal(await page.evaluate(() => window.__wake), 1, "the screen is kept on");
+  await page.evaluate(() => closeModal());
+  assert.deepEqual(await page.evaluate(() => [cooking, window.__wake]), [false, 0], "closing stops cooking and lets the screen sleep");
+  await ctx.close();
+});
+
+test("the slideshow doesn't start while cooking", async () => {
+  const { page, ctx } = await hub("phone");
+  await page.evaluate(() => recipeView(state.recipes[0], { cook: true }));
+  const src = await page.evaluate(() => resetIdle.toString());
+  assert.match(src, /if\(cooking\)/, "resetIdle must skip the slideshow while cooking");
+  await ctx.close();
+});
+
+test("Home: Today's Meals sits after Today's Schedule and lists today's meals with a Cook button", async () => {
+  const { page, ctx } = await hub("phone");
+  await H.show(page, "dash");
+  const titles = await page.evaluate(() => [...document.querySelectorAll("#view-dash .sec-head h2")].map((h) => h.textContent.trim()));
+  assert.equal(titles[titles.indexOf("Today's Schedule") + 1], "Today's Meals");
+  const box = page.locator("#view-dash .sec-head", { hasText: "Today's Meals" }).locator("xpath=following-sibling::*[1]");
+  const t = await box.innerText();
+  assert.match(t, /Breakfast\s+Toast and eggs/);
+  assert.match(t, new RegExp("Dinner\\s+" + RECIPES[0].name + "\\s+Cook"));
+  assert.doesNotMatch(t, /Lunch/, "unplanned meals are left out");
+  await box.locator(".item", { hasText: "Cook" }).click();
+  assert.equal(await page.evaluate(() => !!document.querySelector("#modal .rview.cook")), true);
+  await ctx.close();
+});
+
+test("Home: Today's Meals says 'Nothing planned' when nothing is planned", async () => {
+  const { page, ctx } = await hub("phone");
+  await page.evaluate(() => { state.meals = {}; save(); switchView("dash"); });
+  const box = page.locator("#view-dash .sec-head", { hasText: "Today's Meals" }).locator("xpath=following-sibling::*[1]");
+  assert.equal((await box.innerText()).trim(), "Nothing planned");
+  await box.locator("text=Nothing planned").click();
+  assert.equal(await page.evaluate(() => current), "meals");
+  await ctx.close();
+});
+
+test("Home: a saved section order from before Today's Meals existed gets it after the schedule", async () => {
+  const { page, ctx } = await hub();
+  const o = await page.evaluate(() => { state.settings.dashOrder = ["chores", "schedule", "reminders", "lists", "countdowns", "whiteboard"]; return dashOrder(); });
+  assert.deepEqual(o, ["chores", "schedule", "meals", "reminders", "lists", "countdowns", "whiteboard"]);
+  await ctx.close();
+});
+
+// ---------------- Recipes ----------------
+test("Recipes has its own tab, right after Meals", async () => {
+  const { page, ctx } = await hub();
+  const tabs = await page.evaluate(() => [...document.querySelectorAll("#tabs button")].map((b) => b.dataset.view));
+  assert.equal(tabs[tabs.indexOf("meals") + 1], "recipes");
+  await ctx.close();
+});
+
+test("recipe search finds ingredients and shows what matched", async () => {
+  const { page, ctx } = await hub("phone");
+  await H.show(page, "recipes");
+  await page.fill("#view-recipes input[type=search], #view-recipes input.in", "garlic");
+  await page.waitForTimeout(100);
+  const cards = await page.evaluate(() => [...document.querySelectorAll("#view-recipes .rcard")].map((c) => c.innerText));
+  assert.ok(cards.length > 0 && cards.length < RECIPES.length, "should narrow the list");
+  for (const c of cards) assert.match(c, /Has:.*garlic/i);
+  await ctx.close();
+});
+
+test("meal picker: search, pick a recipe, or type your own", async () => {
+  const { page, ctx } = await hub("phone");
+  await H.show(page, "meals");
+  // pick from the list with search
+  await page.locator("#meal_today .iconbtn").nth(1).click();   // Lunch
+  await page.locator("#mp_q").fill("tzatz");
+  const rows = page.locator("#mp_list button");
+  assert.equal(await rows.count(), 1, "search should narrow the list to Tzatziki");
+  assert.match(await rows.first().innerText(), /tzatziki/i);
+  await rows.first().click();
+  assert.equal(await page.evaluate(() => state.meals[todayStr()].l), RECIPES.find((r) => /tzatziki/i.test(r.name)).name);
+  assert.equal(await page.locator("#meal_today .mealrec").count(), 2, "the pick shows as a recipe card straight away");
+  // typing your own meal still works
+  const inp = page.locator("#meal_today input").first();
+  await inp.fill("Leftovers");
+  await inp.dispatchEvent("change");
+  assert.equal(await page.evaluate(() => state.meals[todayStr()].b), "Leftovers");
+  await ctx.close();
+});
+
+test("recipe photos: one shared request for the whole list, and none once saved on the device", async () => {
+  const sc = H.fakeScript();
+  const seedMedia = () => { localStorage.setItem("familyHub.joined", "https://script.google.com/macros/s/TEST/exec"); };
+  const { page, ctx } = await H.openHub("phone", { script: sc, before: seedMedia });
+  await page.evaluate((url) => { state.settings.sync = { gasUrl: url, passphrase: "pw" }; persistLocalOnly(); }, H.SCRIPT_URL);
+  await H.seed(page, { recipes: RECIPES.slice(0, 4).map((r, i) => Object.assign({}, r, { photoId: "fhm_test" + i })) });
+  sc.log.length = 0;
+  await H.show(page, "recipes");
+  await page.waitForTimeout(800);
+  assert.equal(sc.log.filter((l) => l.media === "list").length, 1, "4 recipe cards should share one list request");
+  // once the photo details are remembered, opening Recipes needs no list request at all
+  await page.evaluate(() => { localStorage.setItem("familyHub.recipeMedia", JSON.stringify([{ id: "fhm_a", mime: "image/jpeg", parts: 1, thumb: true }])); });
+  await page.reload();
+  await page.waitForFunction(() => typeof state === "object");
+  await page.evaluate(() => { state.recipes = [{ id: "r1", name: "Cached", photoId: "fhm_a", ingredients: "", steps: "" }]; privListAt = Date.now(); save(); });
+  sc.log.length = 0;
+  await H.show(page, "recipes");
+  await page.waitForTimeout(500);
+  assert.equal(sc.log.filter((l) => l.media === "list").length, 0, "remembered photos shouldn't wait for the list");
+  await ctx.close();
+});
+
+// ---------------- Parent PIN and new devices ----------------
+test("Parent PIN unlocks as soon as the right digits are typed (no Enter key on phone keypads)", async () => {
+  const { page, ctx } = await hub("phone");
+  await page.evaluate(() => { setPin("2468"); lockParent(); window.__ok = 0; parentGate(() => { window.__ok++; }); });
+  await page.locator("#pin_in").pressSequentially("246");
+  assert.equal(await page.evaluate(() => window.__ok), 0);
+  await page.locator("#pin_in").pressSequentially("8");
+  assert.equal(await page.evaluate(() => [window.__ok, parentUnlocked, document.querySelector("#modalBg").classList.contains("show")]).then(String), "1,true,false");
+  await ctx.close();
+});
+
+test("Parent PIN: Enter works, and a wrong PIN is refused", async () => {
+  const { page, ctx } = await hub("phone");
+  await page.evaluate(() => { setPin("2468"); lockParent(); window.__ok = 0; parentGate(() => { window.__ok++; }); });
+  await page.locator("#pin_in").fill("1111");
+  await page.locator("#pin_in").press("Enter");
+  assert.match(await page.locator("#pin_err").innerText(), /Wrong PIN/);
+  await page.locator("#pin_in").fill("2468");
+  await page.locator("#pin_in").press("Enter");
+  assert.equal(await page.evaluate(() => window.__ok), 1);
+  await ctx.close();
+});
+
+test("Set Parent PIN: Enter moves to Confirm, then saves", async () => {
+  const { page, ctx } = await hub("phone");
+  await page.evaluate(() => setPinModal());
+  await page.locator("#np1").fill("1357");
+  await page.locator("#np1").press("Enter");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "np2");
+  await page.locator("#np2").fill("1357");
+  await page.locator("#np2").press("Enter");
+  assert.equal(await page.evaluate(() => [hasPin(), verifyPin("1357")]).then(String), "true,true");
+  await ctx.close();
+});
+
+test("a kid's device that joined the family doesn't see First-time Setup or a prompt to set a PIN", async () => {
+  const { page, ctx } = await hub("tabletLandscape");
+  await page.evaluate(() => { setPin("2468"); lockParent(); });
+  await H.show(page, "settings");
+  const t = await page.locator("#view-settings").innerText();
+  assert.doesNotMatch(t, /First-time Setup/);
+  assert.doesNotMatch(t, /Set Parent PIN/);
+  await ctx.close();
+});
+
+test("a brand-new device offers to join an existing family", async () => {
+  const { page, ctx } = await hub("phone");
+  await H.show(page, "settings");
+  for (const id of ["#ft_url", "#ft_pass", "#ft_go"]) assert.equal(await page.locator(id).count(), 1, id);
+  await page.click("#ft_go");
+  assert.match(await page.locator("#ft_go ~ #sync_result").innerText(), /script\.google\.com/);
+  await ctx.close();
+});
+
+test("a new device never overwrites the family's data before it has joined", async () => {
+  const sc = H.fakeScript();
+  const { page, ctx } = await hub("phone", { script: sc });
+  await page.evaluate((url) => { state.settings.sync = { gasUrl: url, passphrase: "pw" }; persistLocalOnly(); localStorage.removeItem("familyHub.joined"); }, H.SCRIPT_URL);
+  sc.log.length = 0;
+  await page.evaluate(() => { state.title = "Changed on new device"; save(); return cloudPush(); });
+  await page.waitForTimeout(300);
+  assert.equal(sc.log.filter((l) => l.method === "POST").length, 0, "no upload until the device has joined");
+  await ctx.close();
+});
+
+// ---------------- Photos ----------------
+test("photo delete buttons only appear in parent mode", async () => {
+  const { page, ctx } = await hub("tabletLandscape");
+  await page.evaluate(() => {
+    setPin("2468"); lockParent();
+    const m = { priv: true, id: "fhm_x", type: "image", mime: "image/jpeg", parts: 1, thumb: false, added: 1, kind: "", orient: "l", url: "data:image/gif;base64,R0lGODlhAQABAAAAACw=", thumbUrl: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" };
+    privItems[m.id] = m; privList = [m]; privListAt = Date.now();
+    mediaReady = () => true;
+  });
+  await H.show(page, "photos");
+  assert.equal(await page.locator(".phdel").count(), 0, "kids shouldn't see delete buttons");
+  await page.evaluate(() => { unlockParent(); renderPhotos(); });
+  assert.equal(await page.locator(".phdel").count(), 1, "parents should");
+  await ctx.close();
+});
+
+// ---------------- Phone swipe navigation ----------------
+async function swipe(page, selector, dx) {
+  await page.evaluate(({ selector, dx }) => {
+    const t = document.querySelector(selector), r = t.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + Math.min(r.height / 2, 20);
+    const touch = (cx) => new Touch({ identifier: 1, target: t, clientX: cx, clientY: y });
+    t.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [touch(x)], changedTouches: [touch(x)] }));
+    t.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [], changedTouches: [touch(x + dx)] }));
+  }, { selector, dx });
+  await page.waitForTimeout(50);
+}
+
+test("phone: swiping left and right moves between tabs", async () => {
+  const { page, ctx } = await hub("phone", { touch: true });
+  await H.show(page, "lists");
+  await swipe(page, "#view-lists", -150);
+  assert.equal(await page.evaluate(() => current), "meals");
+  await swipe(page, "#view-meals", 150);
+  assert.equal(await page.evaluate(() => current), "lists");
+  await ctx.close();
+});
+
+test("phone: swiping the recipe tag row scrolls the tags instead of changing tab", async () => {
+  const { page, ctx } = await hub("phone", { touch: true });
+  await H.show(page, "recipes");
+  await swipe(page, ".rtagrow .chipbtn", -150);
+  assert.equal(await page.evaluate(() => current), "recipes");
+  await ctx.close();
+});
+
+test("tablet: swiping doesn't change tabs", async () => {
+  const { page, ctx } = await hub("tabletLandscape", { touch: true });
+  await H.show(page, "lists");
+  await swipe(page, "#view-lists", -150);
+  assert.equal(await page.evaluate(() => current), "lists");
+  await ctx.close();
+});

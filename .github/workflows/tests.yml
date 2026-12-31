@@ -15,4 +15,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test tests/*.test.mjs
+      # Browser tests drive the Chrome that's already on GitHub's runners.
+      - name: Install Playwright
+        run: npm install --no-save --no-package-lock playwright@1.63.0
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      - name: Run tests
+        run: node --test tests/*.test.mjs
+      - name: Explain a failure
+        if: failure()
+        run: echo "::error::A test failed. Open the 'Run tests' step above to see which tweak broke and why."

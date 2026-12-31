@@ -1,5 +1,5 @@
 // Tests for the recipe import in index.html.
-// Run with:  node --test tests/
+// Run with:  node --test tests/*.test.mjs
 // No packages needed (Node 18+). The functions are read straight out of index.html,
 // so these tests always check the code that's actually on the site.
 import { test } from "node:test";

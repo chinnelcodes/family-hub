@@ -264,7 +264,11 @@
   .rview .rsrc{display:inline-block;margin-top:4px;color:var(--accent);word-break:break-all}
   .rcard .rmeta{font-size:.78rem;color:var(--dim);margin-top:6px}
   .rcard .rnote{font-size:.8rem;color:var(--dim);margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  @media (max-width:500px){.recipe-cards{grid-template-columns:1fr}}
+  @media (max-width:500px){.recipe-cards{grid-template-columns:1fr}
+    /* phone: tags sit on one row that swipes sideways */
+    .rtagrow{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin-left:-16px;margin-right:-16px;padding:2px 16px}
+    .rtagrow::-webkit-scrollbar{display:none}
+    .rtagrow .chipbtn{flex:0 0 auto;white-space:nowrap}}
   .rview ol{margin:6px 0 0;padding-left:22px}.rview ol li{margin:0 0 8px;line-height:1.45}
   .rview ul{margin:6px 0 0;padding-left:20px}.rview ul li{margin:0 0 4px}
   .rview.cook ol li,.rview.cook ul li{cursor:pointer;font-size:1.05rem}
@@ -1700,10 +1704,11 @@ function renderRecipes(){
     var tagsMap={};recs.forEach(function(r){(r.tags||[]).forEach(function(t){tagsMap[t]=1;});});
     var tagList=Object.keys(tagsMap).sort();
     if(tagList.length){
-      var fr=el("div","row");fr.style.marginBottom="10px";
+      var fr=el("div","row rtagrow");fr.style.marginBottom="10px";
       var allb=el("button","chipbtn"+(recipeFilter==="all"?" active":""),"All");allb.onclick=function(){recipeFilter="all";renderRecipes();};fr.appendChild(allb);
       tagList.forEach(function(t){var b=el("button","chipbtn"+(recipeFilter===t?" active":""),t);b.onclick=function(){recipeFilter=t;renderRecipes();};fr.appendChild(b);});
       rc.appendChild(fr);
+      setTimeout(function(){var a=fr.querySelector(".chipbtn.active");if(a&&fr.scrollWidth>fr.clientWidth)fr.scrollLeft=Math.max(0,a.offsetLeft-fr.offsetLeft-40);},0);   // keep the chosen tag in view
     }
     // search: every word must appear in the name, a tag, an ingredient or the notes
     var sbox=el("input","in");sbox.type="search";sbox.placeholder="Search recipes or ingredients";sbox.value=recipeSearch;
@@ -2461,12 +2466,12 @@ function renderSettings(){
   var gu=el("input","in");gu.value=state.settings.sync.gasUrl;gu.placeholder="https://script.google.com/macros/s/…/exec";syc.appendChild(gu);
   gu.onchange=function(){state.settings.sync.gasUrl=gu.value.trim();persistLocalOnly();};
   syc.appendChild(el("label","fld","Family passphrase (identical on every device)"));
-  var sp=el("input","in");sp.type="password";sp.value=state.settings.sync.passphrase;sp.placeholder="a phrase only your family knows";syc.appendChild(sp);
+  var sp=el("input","in");sp.type="password";sp.value=state.settings.sync.passphrase;sp.placeholder="Only your family knows it";syc.appendChild(sp);
   sp.onchange=function(){state.settings.sync.passphrase=sp.value;persistLocalOnly();};
   syc.appendChild(el("div","hint","This passphrase also unlocks your private photos and videos. If you ever change it, photos added under the old one won\u2019t open."));
   {
     syc.appendChild(el("label","fld","Script access token (optional, extra lock)"));
-    var tki=el("input","in");tki.type="password";tki.value=state.settings.gcalToken||"";tki.placeholder="must match ACCESS_TOKEN in your script";syc.appendChild(tki);
+    var tki=el("input","in");tki.type="password";tki.value=state.settings.gcalToken||"";tki.placeholder="Token from your script";syc.appendChild(tki);
     tki.onchange=function(){state.settings.gcalToken=tki.value.trim();privListAt=0;save();};
     syc.appendChild(el("div","hint","Stops anyone who finds your script URL from reading your calendar feed or deleting photos. Set it once here — it syncs to the family\u2019s devices."));
   }
