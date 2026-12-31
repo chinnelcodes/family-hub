@@ -132,6 +132,9 @@ for (const size of ["phoneSmall", "phone", "tabletLandscape"]) {
       "recipe editor": () => recipeModal(state.recipes[0]),
       "hub event": () => eventModal(),
       "import": () => recipeImportModal(),
+      "starter chores": () => choreStarterModal(),
+      "starter up-for-grabs": () => choreStarterModal(true),
+      "chores import": () => choreImportModal(),
     };
     const problems = [];
     for (const [name, fn] of Object.entries(popups)) {
@@ -199,7 +202,7 @@ test("tablet: recipe tags wrap normally", async () => {
 
 test("calendar picker text in Settings is the same size as the rest (not oversized)", async () => {
   const { page, ctx } = await hub("phone");
-  await page.evaluate(() => { setGcalNames(["Emily", "Work", "Family"]); });
+  await page.evaluate(() => { setGcalNames(["Ava", "Work", "Family"]); });
   await H.show(page, "settings");
   const r = await page.evaluate(() => {
     const body = parseFloat(getComputedStyle(document.body).fontSize);

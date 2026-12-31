@@ -23,13 +23,13 @@ test("Home Screen app: status bar style is default and the name comes from the h
   assert.doesNotMatch(HTML, /name="apple-mobile-web-app-title"/, "this tag made Safari ignore the hub's own name");
   assert.match(HTML, /viewport-fit=cover/);
   const { page, ctx } = await hub("phone");
-  await page.evaluate(() => { state.title = "Chin Hub"; save(); updateHubTitle(); });
+  await page.evaluate(() => { state.title = "Smith Hub"; save(); updateHubTitle(); });
   await page.waitForFunction(() => document.querySelector("link[rel=manifest]").href.startsWith("data:"));
   const mf = await page.evaluate(() => JSON.parse(decodeURIComponent(document.querySelector("link[rel=manifest]").href.split(",")[1])));
-  assert.equal(mf.name, "Chin Hub");
-  assert.equal(mf.short_name, "Chin Hub");
+  assert.equal(mf.name, "Smith Hub");
+  assert.equal(mf.short_name, "Smith Hub");
   assert.match(mf.start_url, /^http/, "start_url must be a full address inside a data: manifest");
-  assert.equal(await page.title(), "Chin Hub");
+  assert.equal(await page.title(), "Smith Hub");
   await ctx.close();
 });
 
@@ -328,6 +328,97 @@ test("recipe photos show straight away when the app opens, even when Google is s
   await page.evaluate(() => recipeView(state.recipes[0]));
   await page.waitForFunction(() => { const i = document.getElementById("rv_photo"); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 5000 });
   await ctx.close();
+});
+
+// ---------------- Chores ----------------
+async function kids(page) {
+  await page.evaluate(() => {
+    const mk = (name, color) => ({ id: "p_" + name.toLowerCase().split(" ")[0], name, color });
+    state.people = [mk("Mommy", "#e88"), mk("Ava Smith", "#f80"), mk("Ben Smith", "#7c4"), mk("Cal", "#fc6")];
+    state.people[0].parent = true; state.chores = []; save(); render();
+  });
+}
+
+test("chores import: each chore goes to the kids it names (first name is enough), and importing twice adds nothing", async () => {
+  const { page, ctx } = await hub("phone");
+  await kids(page);
+  const file = readFileSync(new URL("./fixtures/chores.json", import.meta.url), "utf8");
+  const r = await page.evaluate((t) => importChoresText(t), file);
+  assert.deepEqual(r, { added: 17, skipped: 0, unknown: [] });
+  const per = await page.evaluate(() => Object.fromEntries(state.people.map((p) => [p.name.split(" ")[0], state.chores.filter((c) => c.personId === p.id).map((c) => c.title)])));
+  assert.equal(per.Ben.length, 7);
+  assert.equal(per.Ava.length, 5);
+  assert.equal(per.Cal.length, 5);
+  assert.equal(per.Mommy.length, 0);
+  assert.ok(per.Ava.includes("Load dishwasher & wash dishes"));
+  assert.equal(per.Ava.filter((t) => /lights out/i.test(t)).length, 1, "only one Lights out");
+  assert.ok(!per.Ava.some((t) => /math/i.test(t)), "no extra math chore for Ava");
+  assert.deepEqual(await page.evaluate((t) => importChoresText(t), file), { added: 0, skipped: 17, unknown: [] });
+  assert.deepEqual(await page.evaluate(() => importChoresText(JSON.stringify({ chores: [{ title: "Feed fish", who: ["Grandpa", "Cal"] }] }))), { added: 1, skipped: 0, unknown: ["Grandpa"] });
+  assert.match((await page.evaluate(() => importChoresText("nope"))).error, /couldn.t be read/);
+  await ctx.close();
+});
+
+test("chores import from the Chores tab: pick a file, see a summary", async () => {
+  const { page, ctx } = await hub("phone");
+  await kids(page);
+  await H.show(page, "chores");
+  await page.locator("#view-chores button", { hasText: "Import" }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.click("#ci_file");
+  await (await chooser).setFiles(new URL("./fixtures/chores.json", import.meta.url).pathname);
+  await page.waitForFunction(() => /17 chores added/.test(document.querySelector("#modal").innerText));
+  assert.match(await page.locator("#view-chores").innerText(), /Math Drills/);
+  await ctx.close();
+});
+
+test("starter chore set: a parent can remove, add and change chores, and the list is kept", async () => {
+  const { page, ctx } = await hub("phone");
+  await kids(page);
+  await page.evaluate(() => choreStarterModal());
+  await page.waitForSelector("#cs_rows .cst");   // the list is drawn just after the window opens
+  const names = () => page.evaluate(() => [...document.querySelectorAll("#cs_rows .cst")].map((c) => c.closest("label").querySelector("span").firstChild.textContent));
+  const before = await names();
+  assert.ok(before.includes("Feed the pet"));
+  // remove one
+  await page.locator("#cs_rows button[aria-label='Remove Feed the pet from the starter set']").click();
+  assert.ok(!(await names()).includes("Feed the pet"));
+  // add one
+  await page.fill("#cs_new", "Practice Piano");
+  await page.selectOption("#cs_often", "1,2,3,4,5");
+  await page.fill("#cs_stars", "2");
+  await page.click("#cs_add");
+  assert.ok((await names()).includes("Practice Piano"));
+  // change one
+  await page.locator("#cs_rows button[aria-label='Change Make bed']").click();
+  assert.equal(await page.inputValue("#cs_new"), "Make bed");
+  assert.equal(await page.locator("#cs_add").innerText(), "Save");
+  await page.fill("#cs_new", "Make bed & open curtains");
+  await page.fill("#cs_stars", "3");
+  await page.click("#cs_add");
+  const saved = await page.evaluate(() => state.settings.choreStarters);
+  assert.deepEqual(saved.find((x) => x[0] === "Make bed & open curtains"), ["Make bed & open curtains", [0, 1, 2, 3, 4, 5, 6], 3]);
+  assert.deepEqual(saved.find((x) => x[0] === "Practice Piano"), ["Practice Piano", [1, 2, 3, 4, 5], 2]);
+  assert.ok(!saved.some((x) => x[0] === "Make bed" || x[0] === "Feed the pet"));
+  // the edited list is what opens next time, and only ticked chores are given out
+  await page.evaluate(() => closeModal());
+  await page.evaluate(() => choreStarterModal());
+  await page.waitForSelector("#cs_rows .cst");   // the list is drawn just after the window opens
+  assert.deepEqual(await names(), saved.map((x) => x[0]));
+  await page.evaluate(() => { document.querySelectorAll("#cs_rows .cst").forEach((c) => { c.checked = /Piano/.test(c.closest("label").textContent); }); document.querySelectorAll(".csp").forEach((c) => { c.checked = c.value === "p_cal"; }); });
+  await page.locator("#modal .actions .btn.primary").last().click();
+  assert.deepEqual(await page.evaluate(() => state.chores.map((c) => [c.title, c.personId, c.stars])), [["Practice Piano", "p_cal", 2]]);
+  // reset brings back the original list
+  await page.evaluate(() => choreStarterModal());
+  await page.waitForSelector("#cs_rows .cst");   // the list is drawn just after the window opens
+  await page.click("#cs_reset");
+  assert.ok((await names()).includes("Feed the pet"));
+  assert.equal(await page.evaluate(() => state.settings.choreStarters), undefined);
+  await ctx.close();
+});
+
+test("starter chore set: the edited list syncs to the family (not kept to one device)", async () => {
+  assert.doesNotMatch(HTML.match(/var DEVICE_LOCAL=\[[^\]]*\]/)[0], /choreStarters/);
 });
 
 // ---------------- Parent PIN and new devices ----------------

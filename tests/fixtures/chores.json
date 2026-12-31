@@ -1,0 +1,70 @@
+{
+ "chores": [
+  {
+   "title": "Tidy Room",
+   "who": [
+    "Ava",
+    "Ben",
+    "Cal"
+   ],
+   "freq": "daily",
+   "stars": 1
+  },
+  {
+   "title": "Practice Piano",
+   "who": [
+    "Ava",
+    "Ben",
+    "Cal"
+   ],
+   "freq": "daily",
+   "stars": 1
+  },
+  {
+   "title": "Math Drills",
+   "who": [
+    "Ben"
+   ],
+   "freq": "daily",
+   "stars": 1
+  },
+  {
+   "title": "Snuggles",
+   "who": [
+    "Ben"
+   ],
+   "freq": "daily",
+   "stars": 1
+  },
+  {
+   "title": "Lights out 10:00 pm",
+   "who": [
+    "Ava",
+    "Ben",
+    "Cal"
+   ],
+   "freq": "daily",
+   "stars": 1
+  },
+  {
+   "title": "Clear & wipe the table, clean placemats, vacuum",
+   "who": [
+    "Ava",
+    "Ben",
+    "Cal"
+   ],
+   "freq": "daily",
+   "stars": 1
+  },
+  {
+   "title": "Load dishwasher & wash dishes",
+   "who": [
+    "Ava",
+    "Ben",
+    "Cal"
+   ],
+   "freq": "daily",
+   "stars": 1
+  }
+ ]
+}

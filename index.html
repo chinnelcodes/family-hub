@@ -1432,7 +1432,7 @@ function renderChores(){
   var v=$("#view-chores");v.innerHTML="";
   var pm=parentMode();
   var head=el("div","flex-between");head.innerHTML='<h2 class="sec" style="margin:0">Chores & Routines</h2>';
-  if(pm){var hb=el("div","row");hb.style.cssText="gap:8px;margin-left:auto";var starter=el("button","btn sm","Starter set");starter.onclick=function(){choreStarterModal();};var add=el("button","btn primary sm","+ Chore");add.onclick=function(){choreModal();};hb.appendChild(starter);hb.appendChild(add);head.appendChild(hb);}
+  if(pm){var hb=el("div","row");hb.style.cssText="gap:8px;margin-left:auto";var starter=el("button","btn sm","Starter set");starter.onclick=function(){choreStarterModal();};var cimp=el("button","btn sm","Import");cimp.title="Import chores from a file";cimp.onclick=function(){choreImportModal();};hb.appendChild(cimp);var add=el("button","btn primary sm","+ Chore");add.onclick=function(){choreModal();};hb.appendChild(starter);hb.appendChild(add);head.appendChild(hb);}
   var ptb=parentToggleBtn();if(ptb)head.appendChild(ptb);
   v.appendChild(head);
   v.appendChild(el("div","hint","Tap a chore to check it off for today. Stars add to that person's balance in Rewards."+(pm?"":" Tap 🔒 Parent mode to add or edit chores.")));
@@ -1474,20 +1474,108 @@ function renderChores(){
 }
 var CHORE_STARTERS=[["Make bed",[0,1,2,3,4,5,6],1],["Brush teeth morning & night",[0,1,2,3,4,5,6],1],["Set the table",[0,1,2,3,4,5,6],1],["Clear dishes after dinner",[0,1,2,3,4,5,6],1],["Homework / reading",[1,2,3,4,5],2],["Pack school bag",[0,1,2,3,4],1],["Feed the pet",[0,1,2,3,4,5,6],1],["Take out trash",[1,4],2],["Put away laundry",[2,5],2],["Tidy bedroom",[6],3],["Help with yard work",[6],3]];
 var CHORE_STARTERS_OPEN=[["Unload the dishwasher",[0,1,2,3,4,5,6],1],["Take out trash",[1,4],2],["Vacuum the living room",[3,6],2],["Fold laundry",[2,5],2],["Wipe the bathroom sink",[3],2],["Help with yard work",[6],3],["Wash the car",[6],3]];
+/* the starter lists can be edited by a parent; the edited lists sync to the family's devices */
+function choreStarters(openOnly){
+  var k=openOnly?"choreStartersOpen":"choreStarters",l=state.settings[k];
+  return (Array.isArray(l)?l:(openOnly?CHORE_STARTERS_OPEN:CHORE_STARTERS)).map(function(x){return [x[0],x[1].slice(),x[2]];});
+}
+function saveChoreStarters(openOnly,list){state.settings[openOnly?"choreStartersOpen":"choreStarters"]=list;save();}
 function choreStarterModal(openOnly){
-  var LIST=openOnly?CHORE_STARTERS_OPEN:CHORE_STARTERS;
-  function dl(d){return d.length===7?"Every day":d.map(function(i){return DOW[i];}).join(" ");}
-  var rows=LIST.map(function(s,i){return '<label style="display:flex;align-items:center;gap:10px;padding:8px 0"><input type="checkbox" class="cst" data-i="'+i+'" checked><span style="flex:1">'+esc(s[0])+'<span class="mini" style="display:block">'+esc(dl(s[1]))+'</span></span><span class="pill" style="background:var(--warn);color:#2a1e00">+'+s[2]+'⭐</span></label>';}).join("");
+  var LIST=choreStarters(openOnly),unticked={},editing=-1;
+  function dl(d){return d.length===7?"Every day":d.join(",")==="1,2,3,4,5"?"Weekdays":d.join(",")==="0,6"?"Weekends":d.map(function(i){return DOW[i];}).join(" ");}
   var ppl=state.people.map(function(p){return '<label style="display:flex;align-items:center;gap:10px;padding:6px 0"><input type="checkbox" class="csp" value="'+p.id+'"'+(isParent(p)?'':' checked')+'><span class="dot" style="background:'+p.color+'"></span><span>'+esc(p.name)+'</span></label>';}).join("")+'<label style="display:flex;align-items:center;gap:10px;padding:6px 0"><input type="checkbox" class="csp" value="open"><span class="dot" style="background:#8892b8"></span><span>Up for grabs</span></label>';
   var intro=openOnly?'<div class="hint">Up-for-grabs chores any kid can claim. They come back every week, starting fresh each Sunday. You can edit days and stars afterward.</div><label class="fld">Chores</label>':'<div class="hint">These come back every week, starting fresh each Sunday. Tick what you want, then who gets them. You can edit days and stars afterward.</div><label class="fld">Give to</label>'+ppl+'<label class="fld">Chores</label>';
-  openModal(openOnly?"Starter up-for-grabs set":"Starter chore set",intro+rows,function(){
+  var editor='<div id="cs_rows"></div>'+
+    '<div style="background:var(--panel2);border-radius:12px;padding:10px 12px;margin-top:10px">'+
+      '<b style="font-size:.9rem" id="cs_formtitle">Add to this starter set</b>'+
+      '<input class="in" id="cs_new" placeholder="Chore name" style="margin-top:8px">'+
+      '<div class="row" style="gap:8px;margin-top:8px;flex-wrap:nowrap">'+
+        '<select class="in" id="cs_often" style="flex:1;min-width:0"><option value="0,1,2,3,4,5,6">Every day</option><option value="1,2,3,4,5">Weekdays</option><option value="0,6">Weekends</option><option value="6">Saturdays</option></select>'+
+        '<input class="in" id="cs_stars" type="number" min="0" value="1" title="Stars" style="width:70px;flex:0 0 auto">'+
+        '<button type="button" class="btn sm primary" id="cs_add" style="flex:0 0 auto">Add</button>'+
+      '</div>'+
+    '</div>'+
+    '<button type="button" class="btn sm" id="cs_reset" style="margin-top:10px;font-size:.8rem">Reset to the original list</button>';
+  openModal(openOnly?"Starter up-for-grabs set":"Starter chore set",intro+editor,function(){
     var who=[];if(openOnly)who=["open"];else document.querySelectorAll(".csp:checked").forEach(function(c){who.push(c.value);});
     document.querySelectorAll(".cst:checked").forEach(function(c){var s=LIST[+c.getAttribute("data-i")];
-      var targets=who;
-      targets.forEach(function(pid){if(state.chores.some(function(x){return x.personId===pid&&x.title===s[0];}))return;state.chores.push({id:uid(),title:s[0],personId:pid,stars:s[2],days:s[1].slice(),done:{},doneBy:{}});});
+      who.forEach(function(pid){if(state.chores.some(function(x){return x.personId===pid&&x.title===s[0];}))return;state.chores.push({id:uid(),title:s[0],personId:pid,stars:s[2],days:s[1].slice(),done:{},doneBy:{}});});
     });
     save();closeModal();render();
   },null);
+  setTimeout(function(){
+    var sb=document.querySelectorAll("#modal .actions .btn.primary");if(sb.length)sb[sb.length-1].textContent="Add ticked chores";
+    function draw(){
+      var box=document.getElementById("cs_rows");if(!box)return;
+      box.innerHTML=LIST.length?"":'<div class="mini">The starter set is empty. Add chores below.</div>';
+      LIST.forEach(function(s,i){
+        var row=el("div");row.style.cssText="display:flex;align-items:center;gap:10px;padding:6px 0";
+        row.innerHTML='<label style="display:flex;align-items:center;gap:10px;flex:1;min-width:0"><input type="checkbox" class="cst" data-i="'+i+'"'+(unticked[s[0]]?'':' checked')+'><span style="flex:1;min-width:0">'+esc(s[0])+'<span class="mini" style="display:block">'+esc(dl(s[1]))+'</span></span><span class="pill" style="background:var(--warn);color:#2a1e00;flex:0 0 auto">+'+s[2]+'⭐</span></label>';
+        var rm=el("button","iconbtn","✕");rm.type="button";rm.title="Remove from the starter set";rm.setAttribute("aria-label","Remove "+s[0]+" from the starter set");rm.style.cssText="width:32px;height:32px;font-size:.85rem;flex:0 0 auto";
+        rm.onclick=function(){LIST.splice(i,1);if(editing===i)stopEdit();else if(editing>i)editing--;saveChoreStarters(openOnly,LIST);draw();};
+        var ed=el("button","iconbtn","✎");ed.type="button";ed.title="Change this chore";ed.setAttribute("aria-label","Change "+s[0]);ed.style.cssText="width:32px;height:32px;font-size:.85rem;flex:0 0 auto";
+        ed.onclick=function(){editing=i;nm.value=s[0];var o=document.getElementById("cs_often"),v=s[1].join(",");
+          if(![].some.call(o.options,function(x){return x.value===v;})){var op=document.createElement("option");op.value=v;op.textContent=dl(s[1]);o.appendChild(op);}
+          o.value=v;document.getElementById("cs_stars").value=s[2];add.textContent="Save";document.getElementById("cs_formtitle").textContent="Change \u201c"+s[0]+"\u201d";try{nm.scrollIntoView({block:"center",behavior:"smooth"});}catch(e){}nm.focus();};
+        row.querySelector(".cst").onchange=function(e){if(e.target.checked)delete unticked[s[0]];else unticked[s[0]]=1;};
+        if(editing===i)row.style.background="color-mix(in srgb,var(--accent) 12%,transparent)",row.style.borderRadius="10px";
+        row.appendChild(ed);row.appendChild(rm);box.appendChild(row);
+      });
+    }
+    var add=document.getElementById("cs_add"),nm=document.getElementById("cs_new");
+    function stopEdit(){editing=-1;if(add)add.textContent="Add";var ft=document.getElementById("cs_formtitle");if(ft)ft.textContent="Add to this starter set";if(nm)nm.value="";var st=document.getElementById("cs_stars");if(st)st.value=1;}
+    draw();
+    function addIt(){var t=nm.value.trim();if(!t)return;
+      var item=[t,document.getElementById("cs_often").value.split(",").map(Number),Math.max(0,+document.getElementById("cs_stars").value||0)];
+      var dup=LIST.findIndex(function(x){return x[0].toLowerCase()===t.toLowerCase();});
+      if(editing>=0){if(dup>=0&&dup!==editing)return;LIST[editing]=item;}
+      else{if(dup>=0){nm.value="";return;}LIST.push(item);}
+      saveChoreStarters(openOnly,LIST);stopEdit();draw();}
+    if(add)add.onclick=addIt;
+    if(nm)nm.onkeydown=function(e){if(e.key==="Enter"){e.preventDefault();addIt();}};
+    var rs=document.getElementById("cs_reset");if(rs)rs.onclick=function(){delete state.settings[openOnly?"choreStartersOpen":"choreStarters"];save();LIST=choreStarters(openOnly);draw();};
+  },0);
+}
+/* Import chores from a file: {"chores":[{"title":"Tidy Room","who":["Emily","Lucas"],"freq":"daily","stars":1,"days":[1,2,3]}]}.
+   "who" matches family members by name (first name is enough); chores someone already has are skipped. */
+function findPersonByName(n){
+  n=String(n||"").trim().toLowerCase();if(!n)return null;
+  if(n==="anyone"||n==="open")return {id:"open"};
+  return state.people.filter(function(p){return (p.name||"").trim().toLowerCase()===n;})[0]||
+         state.people.filter(function(p){return (p.name||"").trim().toLowerCase().split(/\s+/)[0]===n.split(/\s+/)[0];})[0]||null;
+}
+function importChoresText(text){
+  var data;try{data=JSON.parse(text);}catch(e){return {error:"That file isn\u2019t a chores file (it couldn\u2019t be read)."};}
+  var list=Array.isArray(data)?data:(data&&data.chores);
+  if(!Array.isArray(list))return {error:"That file has no chores in it."};
+  var added=0,skipped=0,unknown={};
+  list.forEach(function(c){
+    var title=String((c&&c.title)||"").trim();if(!title)return;
+    var who=Array.isArray(c.who)?c.who:[c.who];
+    var freq=c.freq==="weekly"||c.freq==="days"?c.freq:"daily";
+    var days=(freq==="days"&&Array.isArray(c.days)&&c.days.length)?c.days.filter(function(d){return d>=0&&d<=6;}):[0,1,2,3,4,5,6];
+    if(freq==="days"&&days.length===7)freq="daily";
+    who.forEach(function(n){
+      var p=findPersonByName(n);if(!p){if(n)unknown[n]=1;return;}
+      if(state.chores.some(function(x){return x.personId===p.id&&x.title.trim().toLowerCase()===title.toLowerCase();})){skipped++;return;}
+      state.chores.push({id:uid(),title:title,personId:p.id,stars:c.stars!=null?+c.stars||0:1,days:days,freq:freq,done:{},doneBy:{}});added++;
+    });
+  });
+  if(added)save();
+  return {added:added,skipped:skipped,unknown:Object.keys(unknown)};
+}
+function choreImportModal(){
+  openModal("Import chores",'<div class="hint">Choose a chores file. Each chore goes to the family members it names; anything someone already has is skipped.</div><button type="button" class="btn primary" id="ci_file" style="margin-top:12px">Choose chores file\u2026</button><div class="hint" id="ci_msg" style="margin-top:10px"></div>',null,null);
+  setTimeout(function(){var b=document.getElementById("ci_file");if(!b)return;b.onclick=function(){
+    var f=document.createElement("input");f.type="file";f.accept=".json,application/json";
+    f.onchange=function(){var file=f.files&&f.files[0];if(!file)return;var rd=new FileReader();rd.onload=function(){
+      var r=importChoresText(String(rd.result||"")),m=document.getElementById("ci_msg");
+      if(r.error){if(m)m.textContent=r.error;return;}
+      var parts=[r.added+" chore"+(r.added===1?"":"s")+" added"];if(r.skipped)parts.push(r.skipped+" already there");
+      var txt=parts.join(", ")+"."+(r.unknown.length?" No family member called "+r.unknown.join(", ")+", so those were left out (add them in Settings, then import again).":"");
+      closeModal();render();infoModal(txt);
+    };rd.readAsText(file);};f.click();
+  };},0);
 }
 function toggleChore(id,ds){
   state.chores=state.chores.map(function(c){
