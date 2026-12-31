@@ -1778,15 +1778,53 @@ function renderMeals(){
     [["b","Breakfast"],["l","Lunch"],["dn","Dinner"]].forEach(function(slot){
       var wrap=el("div","slot");wrap.style.display="flex";wrap.style.gap="8px";wrap.style.margin="6px 0";
       var lab=el("div","lab",slot[1]);lab.style.width="80px";lab.style.color="var(--dim)";lab.style.fontSize=".8rem";lab.style.flex="0 0 auto";lab.style.paddingTop="12px";
-      var inp=el("input","in");inp.value=m[slot[0]]||"";inp.placeholder="type or pick a recipe…";inp.setAttribute("list","recipeList");
-      (function(ds,key){inp.onchange=function(){state.meals[ds]=state.meals[ds]||{b:"",l:"",dn:""};state.meals[ds][key]=inp.value;save();};})(ds,slot[0]);
-      wrap.appendChild(lab);wrap.appendChild(inp);
+      var inp=el("input","in");inp.value=m[slot[0]]||"";inp.placeholder="Type a meal\u2026";inp.style.minWidth="0";
+      var pick=el("button","iconbtn");pick.type="button";pick.title="Pick a recipe";pick.setAttribute("aria-label","Pick a recipe");
+      pick.innerHTML='<svg '+SVGA+'><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M8 7h7M8 11h5"/></svg>';
+      pick.style.cssText="flex:0 0 auto;width:44px;height:44px";
+      (function(ds,key,inp,pick,label){
+        function setMeal(v){state.meals[ds]=state.meals[ds]||{b:"",l:"",dn:""};state.meals[ds][key]=v;save();}
+        function mark(){var r=recipeByName(inp.value);pick.style.color=r?"var(--accent)":"";pick.title=r?"View or change the recipe":"Pick a recipe";}
+        inp.onchange=function(){setMeal(inp.value.trim());mark();};
+        pick.onclick=function(){mealPickModal(label,inp.value,function(v){inp.value=v;setMeal(v);mark();});};
+        mark();
+      })(ds,slot[0],inp,pick,DOW[d.getDay()]+" "+slot[1]);
+      wrap.appendChild(lab);wrap.appendChild(inp);wrap.appendChild(pick);
       card.appendChild(wrap);
     });
     v.appendChild(card);
   }
 }
 var recipeFilter="all",recipeSearch="";
+function recipeByName(n){n=String(n||"").trim().toLowerCase();if(!n)return null;return (state.recipes||[]).filter(function(r){return (r.name||"").trim().toLowerCase()===n;})[0]||null;}
+/* meal planner: pick a recipe for one slot (or clear it); typing a meal by hand still works */
+function mealPickModal(label,current,onPick){
+  var recs=(state.recipes||[]).slice().sort(function(a,b){return (a.name||"").localeCompare(b.name||"");});
+  var cur=recipeByName(current);
+  openModal(label,
+    (cur?'<button type="button" class="btn sm" id="mp_view" style="margin-bottom:10px">View \u201c'+esc(cur.name)+'\u201d</button>':'')+
+    (recs.length?'<input class="in" type="search" id="mp_q" placeholder="Search recipes or ingredients" style="margin:0 0 8px"><div id="mp_list" style="display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow-y:auto"></div>'
+      :'<div class="hint">No recipes yet. Add some on the Recipes card, or just type the meal into the box.</div>')+
+    (current?'<button type="button" class="btn sm" id="mp_clear" style="margin-top:12px">Clear this meal</button>':''),null,null);
+  setTimeout(function(){
+    var list=$("#mp_list"),q=$("#mp_q");
+    function draw(){
+      if(!list)return;list.innerHTML="";
+      var w=(q.value||"").toLowerCase().split(/\s+/).filter(Boolean);
+      var shown=recs.filter(function(r){var h=[r.name,(r.tags||[]).join(" "),r.ingredients].join("\n").toLowerCase();return w.every(function(x){return h.indexOf(x)>=0;});});
+      if(!shown.length)list.appendChild(el("div","mini","No recipes match. Close this and type the meal into the box instead."));
+      shown.forEach(function(r){
+        var b=el("button","btn");b.type="button";b.style.cssText="text-align:left;display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding:10px 12px"+(cur&&cur.id===r.id?";border:2px solid var(--accent)":"");
+        b.innerHTML='<b>'+esc(r.name)+'</b>'+((r.tags||[]).length?'<span class="mini">'+esc(r.tags.join(" \u00b7 "))+'</span>':'');
+        b.onclick=function(){closeModal();onPick(r.name);};
+        list.appendChild(b);
+      });
+    }
+    if(q){q.oninput=draw;draw();}
+    var v=$("#mp_view");if(v)v.onclick=function(){closeModal();recipeView(cur);};
+    var c=$("#mp_clear");if(c)c.onclick=function(){closeModal();onPick("");};
+  },0);
+}
 var timerState={remaining:0,running:false,iv:null,ac:null};
 /* ---- weekly meal-plan presets + grocery builder ---- */
 function getGroceryList(){
