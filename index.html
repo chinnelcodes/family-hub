@@ -1686,7 +1686,7 @@ function renderRecipes(){
       rc.appendChild(fr);
     }
     // search: every word must appear in the name, a tag, an ingredient or the notes
-    var sbox=el("input","in");sbox.type="search";sbox.placeholder="Search recipes or ingredients, e.g. pork garlic";sbox.value=recipeSearch;
+    var sbox=el("input","in");sbox.type="search";sbox.placeholder="Search recipes or ingredients";sbox.value=recipeSearch;
     sbox.style.cssText="margin:0 0 10px";sbox.setAttribute("aria-label","Search recipes");
     rc.appendChild(sbox);
     var scount=el("div","mini");scount.style.margin="-4px 2px 8px";rc.appendChild(scount);
