@@ -138,6 +138,7 @@ for (const size of ["phoneSmall", "phone", "tabletLandscape"]) {
       "countdown": () => countdownModal(),
       "add chore or task": () => addChoreMenu(),
       "new task": () => choreModal(null, "task"),
+      "add a device QR": () => { state.settings.sync = Object.assign({}, state.settings.sync, { gasUrl: "https://script.google.com/macros/s/AKfycb" + "x".repeat(66) + "/exec" }); addDeviceModal(); },
     };
     const problems = [];
     for (const [name, fn] of Object.entries(popups)) {

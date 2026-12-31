@@ -779,6 +779,69 @@ test("joining: a typed script address is tidied, and failures say what to fix", 
   await ctx.close();
 });
 
+// ---------------- Adding a device with a QR code ----------------
+const LONG_URL = "https://script.google.com/macros/s/AKfycb" + "Xy9_-".repeat(13) + "abc/exec";
+
+// a fake camera that films a picture of the QR code drawn by the hub itself
+async function fakeCameraShowing(page, svgFn) {
+  await page.evaluate(async (svg) => {
+    const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    await img.decode();
+    const cv = document.createElement("canvas"); cv.width = 640; cv.height = 480;
+    const g = cv.getContext("2d");
+    const draw = () => { g.fillStyle = "#777"; g.fillRect(0, 0, 640, 480); g.drawImage(img, 170, 90, 300, 300); };
+    draw(); setInterval(draw, 100);
+    window.__cameraStopped = false;
+    navigator.mediaDevices.getUserMedia = async () => { const st = cv.captureStream(10); st.getTracks().forEach((t) => { const s = t.stop.bind(t); t.stop = () => { window.__cameraStopped = true; s(); }; }); return st; };
+  }, await page.evaluate(svgFn));
+}
+
+test("a connected device shows a QR code with the script address (not the passphrase)", async () => {
+  const { page, ctx } = await hub("phone");
+  await page.evaluate((u) => { state.settings.sync = { gasUrl: u, passphrase: "secret family words" }; persistLocalOnly(); }, LONG_URL);
+  await H.show(page, "settings");
+  await page.locator("#view-settings .card", { hasText: "Add a device" }).locator("button", { hasText: "Show QR code" }).click();
+  assert.equal(await page.locator("#modal svg.qrsvg").count(), 1);
+  assert.ok(+(await page.locator("#modal svg.qrsvg").getAttribute("data-modules")) >= 21);
+  const text = await page.locator("#modal").innerText();
+  assert.doesNotMatch(text, /secret family words/);
+  assert.match(text, /passphrase/i, "reminds them to type the passphrase on the new device");
+  await ctx.close();
+});
+
+test("a new device scans the QR code with its camera and fills in the script address", async () => {
+  // GitHub's test machines have internet, so there the real QR reader reads the hub's own QR code end to end.
+  // Without internet, a stand-in reader checks the rest of the flow.
+  const online = !!process.env.CI;
+  const { page, ctx } = await hub("tabletLandscape", { allow: online ? ["https://cdn.jsdelivr.net/"] : [] });
+  if (!online) await page.route("https://cdn.jsdelivr.net/**", (r) => r.fulfill({ contentType: "text/javascript", body: `window.jsQR = function () { return { data: ${JSON.stringify(LONG_URL)} }; };` }));
+  await page.evaluate(() => { delete window.BarcodeDetector; });
+  await fakeCameraShowing(page, `qrSvg(${JSON.stringify(LONG_URL)})`);
+  await H.show(page, "settings");
+  await page.click("#ft_scan");
+  await page.waitForFunction(() => document.getElementById("ft_url").value, null, { timeout: 15000 });
+  assert.equal(await page.inputValue("#ft_url"), LONG_URL);
+  assert.equal(await page.evaluate(() => document.querySelector("#modalBg").classList.contains("show")), false, "the scanner closes");
+  assert.equal(await page.evaluate(() => window.__cameraStopped), true, "the camera is turned off");
+  assert.match(await page.locator("#ft_go ~ #sync_result").innerText(), /passphrase/);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "ft_pass");
+  await ctx.close();
+});
+
+test("QR scanning: other QR codes are ignored, closing stops the camera, and no camera explains what to turn on", async () => {
+  const { page, ctx } = await hub("phone");
+  await page.evaluate(() => { window.BarcodeDetector = class { static getSupportedFormats() { return Promise.resolve(["qr_code"]); } detect() { return Promise.resolve([{ rawValue: "https://example.com/not-ours" }]); } }; });
+  await fakeCameraShowing(page, `qrSvg("https://example.com/not-ours")`);
+  await page.evaluate(() => scanQrModal(() => { window.__got = true; }));
+  await page.waitForFunction(() => /isn.t a Family Hub code/.test(document.getElementById("qr_msg").textContent), null, { timeout: 5000 });
+  await page.evaluate(() => closeModal());
+  assert.equal(await page.evaluate(() => [window.__cameraStopped, !!window.__got]).then(String), "true,false");
+  // a browser with no camera access (Fully Kiosk without Enable Webcam Access)
+  await page.evaluate(() => { Object.defineProperty(navigator, "mediaDevices", { value: undefined, configurable: true }); scanQrModal(() => {}); });
+  assert.match(await page.locator("#qr_msg").innerText(), /Enable Webcam Access/);
+  await ctx.close();
+});
+
 test("a new device never overwrites the family's data before it has joined", async () => {
   const sc = H.fakeScript();
   const { page, ctx } = await hub("phone", { script: sc });

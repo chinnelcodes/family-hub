@@ -92,7 +92,7 @@ export function fakeScript() {
 
 // Opens the hub at a screen size. `before` runs in the page before the app starts
 // (use it to seed localStorage). Returns { page, ctx, errors, script }.
-export async function openHub(size = "hub", { before, script, touch } = {}) {
+export async function openHub(size = "hub", { before, script, touch, allow = [] } = {}) {
   const vp = typeof size === "string" ? SIZES[size] : size;
   const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 1, timezoneId: "America/Toronto", locale: "en-US", hasTouch: !!touch, isMobile: false });
   const errors = [];
@@ -101,6 +101,7 @@ export async function openHub(size = "hub", { before, script, touch } = {}) {
     const u = route.request().url();
     if (u.startsWith("https://script.google.com/")) return sc.handle(route);
     if (u.includes("open-meteo.com")) return route.fulfill({ contentType: "application/json", body: JSON.stringify(weatherJson()) });
+    if (allow.some((h) => u.startsWith(h))) return route.continue();
     return route.abort();
   });
   const page = await ctx.newPage();
