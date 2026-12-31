@@ -2152,7 +2152,17 @@ function renderPhotos(){
   else if(wifiQueue.length){var qn=wifiQueue.reduce(function(a,j){return a+j.files.length;},0);mst.textContent="⏳ "+qn+" item"+(qn>1?"s":"")+" waiting for Wi-Fi. Keep Family Hub open.";}
   var info=el("div","hint");info.textContent="Loading photos…";v.appendChild(info);
   var body=el("div");v.appendChild(body);
+  function ids(l){return (l||[]).map(function(m){return m.id;}).join(",");}
+  var drawn=null;
+  // show the photos remembered on this device straight away; the fresh list from Google follows
+  if(privList.length&&mediaReady()&&mediaStoreMode()!=="upload"&&!streamPaused()){
+    photoList=privList.slice();drawn=ids(photoList);info.remove();
+    if(photoIdx>=photoList.length)photoIdx=0;
+    if(photoMode==="grid")renderPhotoGrid(body);else renderPhotoTheater(body);
+  }
   fetchDriveMedia(false).then(function(list){
+    if(drawn!==null&&ids(list)===drawn)return;   // nothing changed: keep what's on screen
+    if(drawn!==null){if(current!=="photos"||!body.isConnected)return;body.innerHTML="";v.appendChild(info);v.appendChild(body);}
     photoList=list||[];
     if(!photoList.length&&streamPaused()){
       info.innerHTML="📶 Photos are paused on mobile data. They\u2019ll stream again as soon as you\u2019re on Wi-Fi. You can still tap <b>+ Add</b>.";
@@ -2813,10 +2823,17 @@ var MEDIA_CHUNK=4*1024*1024;            // 4 MB of file per encrypted part (~5.6
 var MEDIA_MAX_VIDEO=300*1024*1024;      // 300 MB per video
 var privItems={};                        // id -> item (keeps decrypted URLs across refreshes)
 var privListAt=0,privListP=null,privList=[];
-/* recipe photo details are remembered on this device, so recipe cards can show their photos without waiting for the media list */
-var RECIPE_MEDIA_KEY="familyHub.recipeMedia";
-try{(JSON.parse(localStorage.getItem(RECIPE_MEDIA_KEY)||"[]")||[]).forEach(function(o){if(o&&o.id&&!privItems[o.id])privItems[o.id]={priv:true,id:o.id,type:"image",mime:o.mime||"image/jpeg",parts:o.parts||1,thumb:!!o.thumb,added:0,kind:"recipe",orient:"l",url:null,thumbUrl:null};});}catch(e){}
-function saveRecipeMedia(list){try{localStorage.setItem(RECIPE_MEDIA_KEY,JSON.stringify(list.filter(function(m){return m&&m.kind==="recipe";}).map(function(m){return {id:m.id,mime:m.mime,parts:m.parts,thumb:m.thumb};})));}catch(e){}}
+/* The list of photos (ids and sizes only, never the pictures) is remembered on this device, so Photos,
+   the slideshow and recipe cards can show straight away while the fresh list loads from Google. */
+var MEDIA_INDEX_KEY="familyHub.mediaIndex",RECIPE_MEDIA_KEY="familyHub.recipeMedia";
+function mediaFromIndex(o){return {priv:true,id:o.id,type:o.type||"image",mime:o.mime||"image/jpeg",parts:o.parts||1,thumb:!!o.thumb,added:o.added||0,kind:o.kind||"",orient:o.orient||"l",url:null,thumbUrl:null};}
+try{
+  var _mi=JSON.parse(localStorage.getItem(MEDIA_INDEX_KEY)||"null");
+  if(!_mi)_mi=(JSON.parse(localStorage.getItem(RECIPE_MEDIA_KEY)||"[]")||[]).map(function(o){o.kind="recipe";return o;});   // from the version that only remembered recipe photos
+  (_mi||[]).forEach(function(o){if(o&&o.id&&!privItems[o.id])privItems[o.id]=mediaFromIndex(o);});
+  privList=Object.keys(privItems).map(function(k){return privItems[k];}).filter(function(m){return m.kind!=="recipe";}).sort(function(a,b){return b.added-a.added;});
+}catch(e){}
+function saveMediaIndex(list){try{localStorage.setItem(MEDIA_INDEX_KEY,JSON.stringify(list.filter(Boolean).map(function(m){return {id:m.id,type:m.type,mime:m.mime,parts:m.parts,thumb:m.thumb,added:m.added,kind:m.kind,orient:m.orient};})));localStorage.removeItem(RECIPE_MEDIA_KEY);}catch(e){}}
 /* quietly save every recipe photo onto this device (they're small), so they open instantly next time */
 var recipeWarmOn=false;
 function warmRecipePhotos(){
@@ -2894,7 +2911,7 @@ function postScript(params,body,tries){
     .catch(function(e){if(tries>1)return new Promise(function(r){setTimeout(r,1500);}).then(function(){return postScript(params,body,tries-1);});throw e;});
 }
 function getPart(id,part){
-  var k=id+"_"+part,keep=mediaStoreMode()==="save"||!!(privItems[id]&&privItems[id].kind==="recipe");   // recipe photos are always kept: they're small
+  var k=id+"_"+part,keep=mediaStoreMode()==="save"||part==="t"||!!(privItems[id]&&privItems[id].kind==="recipe");   // thumbnails and recipe photos are always kept: they're small
   if(!keep&&streamPaused())return Promise.reject(new Error("Paused on mobile data"));
   return (keep?idbGet(k):Promise.resolve(null)).then(function(c){
     if(c)return c;
@@ -2916,6 +2933,7 @@ function warmCache(){
   var i=0;
   function next(){
     if(i>=keys.length||mediaStoreMode()!=="save"||onMobileData()){warmStat.running=false;showWarm();return;}
+    if(thumbActive>0||thumbQ.length){setTimeout(next,400);return;}   // thumbnails on screen come first
     var k=keys[i++];
     idbGet(k[0]+"_"+k[1]).then(function(c){return c?null:getPart(k[0],k[1]);}).catch(function(){})
       .then(function(){warmStat.done++;if(warmStat.done%5===0||warmStat.done===warmStat.total)showWarm();setTimeout(next,mediaUploading?1500:50);});
@@ -2945,7 +2963,7 @@ function fetchPrivateMedia(force){
       }).catch(function(){return null;}); // wrong passphrase or damaged item: skip it
     }));
   }).then(function(list){
-    saveRecipeMedia(list);setTimeout(warmRecipePhotos,2000);
+    saveMediaIndex(list);setTimeout(warmRecipePhotos,2000);
     privList=list.filter(function(m){return m&&m.kind!=="recipe";}).sort(function(a,b){return b.added-a.added;});   // recipe photos stay out of Photos and the slideshow
     privListAt=Date.now();privListP=null;setTimeout(warmCache,3000);return privList;
   }).catch(function(){privListP=null;return privList;});

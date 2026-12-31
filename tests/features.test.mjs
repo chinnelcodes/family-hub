@@ -258,6 +258,44 @@ test("recipe photos: one shared request for the whole list, and none once saved 
   await ctx.close();
 });
 
+test("Photos show straight away when the app opens (remembered list, thumbnails kept on the device)", async () => {
+  const sc = H.fakeScript();
+  const slow = { handle: async (route) => { await new Promise((r) => setTimeout(r, 1500)); return sc.handle(route); }, get log() { return sc.log; } };   // Google can be slow to answer
+  const { page, ctx } = await H.openHub("tabletLandscape", { script: slow });
+  await page.evaluate(async (url) => {
+    state.settings.sync = { gasUrl: url, passphrase: "pw" }; state.settings.mediaStore = "stream"; persistLocalOnly();
+    localStorage.setItem("familyHub.joined", url);
+    for (let k = 0; k < 3; k++) {
+      const c = document.createElement("canvas"); c.width = 800; c.height = 600; const x = c.getContext("2d"); x.fillStyle = "hsl(" + k * 90 + ",70%,55%)"; x.fillRect(0, 0, 800, 600);
+      const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9));
+      await uploadPrepared(await prepFile(new File([blob], "p" + k + ".jpg", { type: "image/jpeg" })), () => {});
+    }
+  }, H.SCRIPT_URL);
+  await H.show(page, "photos");
+  await page.waitForFunction(() => document.querySelectorAll(".photo-grid img").length === 3 && [...document.querySelectorAll(".photo-grid img")].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 30000 });
+  // open the app again
+  await page.reload();
+  await page.waitForFunction(() => typeof state === "object");
+  sc.log.length = 0;
+  const t0 = Date.now();
+  await H.show(page, "photos");
+  await page.waitForFunction(() => document.querySelectorAll(".photo-grid img").length === 3 && [...document.querySelectorAll(".photo-grid img")].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: 30000 });
+  const took = Date.now() - t0;
+  assert.ok(took < 1000, "photos took " + took + "ms to show; they shouldn't wait for Google");
+  assert.equal(sc.log.filter((l) => l.media === "get").length, 0, "thumbnails should come from the device, even when set to stream");
+  await page.waitForTimeout(2000);
+  assert.equal(await page.locator(".photo-grid img").count(), 3, "still showing after the fresh list arrives");
+  // a photo deleted on another device disappears once the fresh list arrives
+  const gone = [...sc.store.keys()].find((k) => k.endsWith("|m"));
+  sc.store.delete(gone);
+  await page.reload();
+  await page.waitForFunction(() => typeof state === "object");
+  await H.show(page, "photos");
+  assert.equal(await page.locator(".photo-grid .ph").count(), 3, "the remembered list shows first");
+  await page.waitForFunction(() => document.querySelectorAll(".photo-grid .ph").length === 2, null, { timeout: 10000 });
+  await ctx.close();
+});
+
 // ---------------- Parent PIN and new devices ----------------
 test("Parent PIN unlocks as soon as the right digits are typed (no Enter key on phone keypads)", async () => {
   const { page, ctx } = await hub("phone");
