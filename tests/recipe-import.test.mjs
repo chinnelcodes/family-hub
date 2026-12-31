@@ -42,6 +42,7 @@ function makeApp({ recipes = [], media = true, uploadFails = false } = {}) {
     save: () => { calls.save++; },
     scheduleRecipeExport: () => {},
     renderMeals: () => {},
+    render: () => {},
     closeModal: () => { calls.closed++; },
     infoModal: (m) => { calls.info.push(m); },
     mediaReady: () => media,

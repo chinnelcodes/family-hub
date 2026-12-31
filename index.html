@@ -309,6 +309,7 @@
       <section class="view" id="view-rewards"></section>
       <section class="view" id="view-lists"></section>
       <section class="view" id="view-meals"></section>
+      <section class="view" id="view-recipes"></section>
       <section class="view" id="view-photos"></section>
       <section class="view" id="view-board"></section>
       <section class="view" id="view-settings"></section>
@@ -768,7 +769,7 @@ var current="dash";
 function render(){
   var _ph=window.matchMedia&&window.matchMedia("(max-width:500px)").matches;   // phones: "Thu, Dec 31"
   $("#today").textContent=new Date().toLocaleDateString(undefined,_ph?{weekday:"short",month:"short",day:"numeric"}:{weekday:"long",month:"long",day:"numeric"});
-  var fn={dash:renderDash,cal:renderCal,chores:renderChores,rewards:renderRewards,lists:renderLists,meals:renderMeals,photos:renderPhotos,board:renderBoard,settings:renderSettings}[current];
+  var fn={dash:renderDash,cal:renderCal,chores:renderChores,rewards:renderRewards,lists:renderLists,meals:renderMeals,recipes:renderRecipes,photos:renderPhotos,board:renderBoard,settings:renderSettings}[current];
   if(fn)fn();
 }
 function switchView(v){
@@ -815,6 +816,7 @@ var TABS=[
   ["rewards","Rewards",ICON_STAR],
   ["lists","Lists","<svg "+SVGA+'><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>'],
   ["meals","Meals",ICON_MEALS],
+  ["recipes","Recipes","<svg "+SVGA+'><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M8 7h7M8 11h5"/></svg>'],
   ["photos","Photos",ICON_SAVER],
   ["board","Board","<svg "+SVGA+'><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>'],
   ["settings","Settings",ICON_SETTINGS]
@@ -1663,13 +1665,9 @@ function renderLists(){
   });
 }
 
-/* ----- Meals ----- */
-var mealWeek=new Date();
-function mealWeekStart(){var s=new Date(mealWeek);s.setDate(s.getDate()-s.getDay());s.setHours(0,0,0,0);return s;}
-function renderMeals(){
-  var v=$("#view-meals");v.innerHTML="";
-
-  // recipe library
+/* ----- Recipes (own tab) ----- */
+function renderRecipes(){
+  var v=$("#view-recipes");v.innerHTML="";
   var rc=el("div","card");
   var rhead=el("div","flex-between");rhead.innerHTML='<h2 class="sec" style="margin:0">Recipes</h2>';
   var radd=el("button","btn primary sm","+ Recipe");radd.onclick=function(){recipeModal();};
@@ -1677,14 +1675,14 @@ function renderMeals(){
   var rhb=el("div","row");rhb.style.cssText="gap:8px;margin-left:auto";rhb.appendChild(rimp);rhb.appendChild(radd);
   rhead.appendChild(rhb);rc.appendChild(rhead);
   var recs=state.recipes||[];
-  if(!recs.length)rc.appendChild(el("div","mini","No recipes yet. Add some, then pick them below while planning."));
+  if(!recs.length)rc.appendChild(el("div","mini","No recipes yet. Tap + Recipe to add one, or Import a recipe file. Then pick them in Meals while planning the week."));
   else{
     var tagsMap={};recs.forEach(function(r){(r.tags||[]).forEach(function(t){tagsMap[t]=1;});});
     var tagList=Object.keys(tagsMap).sort();
     if(tagList.length){
       var fr=el("div","row");fr.style.marginBottom="10px";
-      var allb=el("button","chipbtn"+(recipeFilter==="all"?" active":""),"All");allb.onclick=function(){recipeFilter="all";renderMeals();};fr.appendChild(allb);
-      tagList.forEach(function(t){var b=el("button","chipbtn"+(recipeFilter===t?" active":""),t);b.onclick=function(){recipeFilter=t;renderMeals();};fr.appendChild(b);});
+      var allb=el("button","chipbtn"+(recipeFilter==="all"?" active":""),"All");allb.onclick=function(){recipeFilter="all";renderRecipes();};fr.appendChild(allb);
+      tagList.forEach(function(t){var b=el("button","chipbtn"+(recipeFilter===t?" active":""),t);b.onclick=function(){recipeFilter=t;renderRecipes();};fr.appendChild(b);});
       rc.appendChild(fr);
     }
     // search: every word must appear in the name, a tag, an ingredient or the notes
@@ -1724,6 +1722,15 @@ function renderMeals(){
     rc.appendChild(cards);
   }
   v.appendChild(rc);
+}
+/* ----- Meals ----- */
+var mealWeek=new Date();
+function mealWeekStart(){var s=new Date(mealWeek);s.setDate(s.getDate()-s.getDay());s.setHours(0,0,0,0);return s;}
+function renderMeals(){
+  var v=$("#view-meals");v.innerHTML="";
+  var mh=el("div","hint");mh.style.cssText="margin:0 2px 12px";mh.innerHTML='Plan the week below. Tap the book beside a meal to pick from your recipes, or just type it. Your recipes live in the <a href="#" id="go_recipes" style="color:var(--accent);font-weight:600">Recipes</a> tab.';
+  v.appendChild(mh);setTimeout(function(){var g=document.getElementById("go_recipes");if(g)g.onclick=function(e){e.preventDefault();switchView("recipes");};},0);
+
 
   // kitchen timer
   var tcard=el("div","card");
@@ -1955,9 +1962,9 @@ function recipeModal(r){
       if(r.photoId&&r.photoId!==photoId)deleteRecipePhoto(r.photoId);
       newPhotos.forEach(function(pid){if(pid!==photoId)deleteRecipePhoto(pid);});
       if(isEdit)state.recipes=state.recipes.map(function(x){return x.id===r.id?o:x;});else{state.recipes=state.recipes||[];state.recipes.push(o);}
-      save();scheduleRecipeExport();closeModal();renderMeals();
+      save();scheduleRecipeExport();closeModal();render();
     },
-    isEdit?function(){confirmModal("Delete the recipe \u201c"+(r.name||"Recipe")+"\u201d?",function(){if(r.photoId)deleteRecipePhoto(r.photoId);state.recipes=state.recipes.filter(function(x){return x.id!==r.id;});save();scheduleRecipeExport();renderMeals();});}:null
+    isEdit?function(){confirmModal("Delete the recipe \u201c"+(r.name||"Recipe")+"\u201d?",function(){if(r.photoId)deleteRecipePhoto(r.photoId);state.recipes=state.recipes.filter(function(x){return x.id!==r.id;});save();scheduleRecipeExport();render();});}:null
   );
   var photoId=r.photoId||"",photoBusy=false,newPhotos=[];
   setTimeout(function(){
@@ -2038,14 +2045,14 @@ function importRecipesText(t){
     if(typeof x.photo==="string"&&/^data:image\//.test(x.photo))photos.push({rec:rec,data:x.photo});
   });
   if(!added&&!skipped&&!updated){importUI(false,"No recipes found in that file.");return;}
-  save();scheduleRecipeExport();renderMeals();
+  save();scheduleRecipeExport();render();
   var done="Imported "+added+" new recipe"+(added===1?"":"s")+"."+(updated?" Filled in missing details on "+updated+" you already had.":"")+(skipped?" "+skipped+" already up to date.":"");
   if(!photos.length){importUI(false);closeModal();infoModal(done);return;}
   if(!mediaReady()){importUI(false);closeModal();infoModal(done+" Their photos were left out \u2014 set up Cloud Sync first, then import again to add them.");return;}
   var i=0,failed=0,n=photos.length;
   importUI(true,(added?added+" recipe"+(added>1?"s":"")+" added. ":"")+"Adding "+n+" photo"+(n>1?"s":"")+" \u2014 keep this open\u2026",0);
   function next(){
-    if(i>=n){save();renderMeals();importUI(false);closeModal();infoModal(done+(failed?" "+failed+" photo"+(failed>1?"s":"")+" couldn\u2019t be added.":""));return;}
+    if(i>=n){save();render();importUI(false);closeModal();infoModal(done+(failed?" "+failed+" photo"+(failed>1?"s":"")+" couldn\u2019t be added.":""));return;}
     var ph=photos[i++],k=i;
     function prog(fr){importUI(true,"\ud83d\udd12 Adding photo "+k+" of "+n+" \u2014 "+ph.rec.name+"\u2026 "+Math.round(fr*100)+"%",(k-1+fr)/n);}
     prog(0);
