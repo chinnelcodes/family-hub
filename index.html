@@ -283,6 +283,11 @@
   .swrow .swfg{position:relative;z-index:1;display:flex;align-items:center;gap:10px;padding:6px 0;background:var(--panel);transition:transform .18s ease-out;touch-action:pan-y}
   .swrow .swfg.dragging{transition:none}
   @media (max-width:760px){.swrow .rmx{display:none}.swrow .swfg{padding-right:4px}}
+  /* countdown "＋ any emoji": a button look, with an invisible text box on top that opens the keyboard */
+  .emoany{position:relative;display:inline-flex}
+  #cd_emo .emob,#cd_emo .emoshow{height:38px;min-width:46px;display:inline-flex;align-items:center;justify-content:center;line-height:1}
+  .emoany input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;border:0;padding:0;caret-color:transparent;cursor:pointer}
+  .emoany:focus-within .emoshow{outline:2px solid var(--accent);outline-offset:1px}
   .rview ol{margin:6px 0 0;padding-left:22px}.rview ol li{margin:0 0 8px;line-height:1.45}
   .rview ul{margin:6px 0 0;padding-left:20px}.rview ul li{margin:0 0 4px}
   .rview.cook ol li,.rview.cook ul li{cursor:pointer;font-size:1.05rem}
@@ -1262,19 +1267,20 @@ function firstEmoji(t){t=String(t||"").trim();if(!t)return "";
 function countdownModal(c){
   c=c||{};var isEdit=!!c.id;
   var LIST=CD_EMOJI.concat(cdRecent());
-  var custom=c.emoji&&LIST.indexOf(c.emoji)<0?c.emoji:"";
-  var emo=LIST.map(function(e){return '<button type="button" class="btn sm emob'+(!custom&&(c.emoji||"🎉")===e?" primary":"")+'" data-e="'+e+'" style="font-size:1.1rem">'+e+'</button>';}).join("")+
-    // any emoji from the phone's own keyboard
-    '<input class="in" id="cd_emo_any" value="'+esc(custom)+'" placeholder="\uff0b" aria-label="Type any emoji" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" style="width:64px;flex:0 0 auto;text-align:center;font-size:1.2rem;padding:6px 4px'+(custom?';border-color:var(--accent);border-width:2px':'')+'">';
+  if(c.emoji&&LIST.indexOf(c.emoji)<0)LIST.push(c.emoji);   // an older countdown's own emoji gets a tile too
+  var emo=LIST.map(function(e){return '<button type="button" class="btn sm emob'+((c.emoji||"🎉")===e?" primary":"")+'" data-e="'+e+'" style="font-size:1.1rem">'+e+'</button>';}).join("")+
+    // any emoji from the phone's own keyboard: looks like the other icon buttons; an invisible box on top opens the keyboard
+    '<span class="emoany"><span class="btn sm emoshow" id="cd_emo_show" aria-hidden="true" style="font-size:1.1rem">\uff0b</span>'+
+    '<input id="cd_emo_any" value="" aria-label="Choose any emoji" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"></span>';
   var cols=CD_COLORS.map(function(col){return '<button type="button" class="colb" data-c="'+col+'" style="width:34px;height:34px;border-radius:50%;background:'+col+';border:3px solid '+((c.color||CD_COLORS[0])===col?"#fff":"transparent")+'"></button>';}).join("");
   openModal((isEdit?"Edit":"New")+" Countdown",
     '<label class="fld">What are you counting down to?</label><input class="in" id="cd_title" value="'+esc(c.title||"")+'" placeholder="My birthday!">'+
     '<label class="fld">Pick the date</label><input class="in" type="date" id="cd_date" value="'+esc(c.date||todayStr())+'">'+
     '<label class="fld">Pick an icon</label><div class="row" id="cd_emo">'+emo+'</div>'+
-    '<div class="hint" style="margin-top:6px">Or tap \uff0b and choose any emoji from your keyboard\u2019s emoji button (\ud83d\ude00).</div>'+
+    '<div class="hint" style="margin-top:6px">Want another one? Tap \uff0b, then the \ud83d\ude00 key on your keyboard.</div>'+
     '<label class="fld">Pick a color</label><div class="row" id="cd_col" style="gap:10px">'+cols+'</div>',
     function(){
-      var e=document.querySelector("#cd_emo .emob.primary"),col=document.querySelector("#cd_col .colb.sel"),any=firstEmoji($("#cd_emo_any").value);
+      var e=document.querySelector("#cd_emo .emob.primary"),col=document.querySelector("#cd_col .colb.sel"),any="";
       var o={id:c.id||uid(),title:$("#cd_title").value.trim()||"My countdown",date:$("#cd_date").value,
         emoji:any||(e?e.dataset.e:(c.emoji||"🎉")),color:col?col.dataset.c:(c.color||CD_COLORS[0])};
       if(isEdit)state.countdowns=state.countdowns.map(function(x){return x.id===c.id?o:x;});else state.countdowns.push(o);
@@ -1284,11 +1290,15 @@ function countdownModal(c){
     isEdit?function(){state.countdowns=state.countdowns.filter(function(x){return x.id!==c.id;});save();closeModal();render();}:null
   );
   setTimeout(function(){
-    var anyIn=$("#cd_emo_any");
-    function markAny(on){if(!anyIn)return;anyIn.style.borderColor=on?"var(--accent)":"";anyIn.style.borderWidth=on?"2px":"";}
-    document.querySelectorAll("#cd_emo .emob").forEach(function(b){b.onclick=function(){document.querySelectorAll("#cd_emo .emob").forEach(function(x){x.classList.remove("primary");});b.classList.add("primary");if(anyIn)anyIn.value="";markAny(false);};});
-    if(anyIn)anyIn.oninput=function(){var v=firstEmoji(anyIn.value);if(anyIn.value&&v!==anyIn.value)anyIn.value=v;   // keep just one emoji
-      if(v){document.querySelectorAll("#cd_emo .emob").forEach(function(x){x.classList.remove("primary");});}markAny(!!v);};
+    var anyIn=$("#cd_emo_any"),wrapAny=document.querySelector("#cd_emo .emoany");
+    function pick(b){document.querySelectorAll("#cd_emo .emob").forEach(function(x){x.classList.remove("primary");});b.classList.add("primary");}
+    function wire(b){b.onclick=function(){pick(b);};}
+    document.querySelectorAll("#cd_emo .emob").forEach(wire);
+    // an emoji from the keyboard becomes its own tile (selected) just before ＋, which stays ready for another
+    function markAny(v){if(!v)return;var b=[].filter.call(document.querySelectorAll("#cd_emo .emob"),function(x){return x.dataset.e===v;})[0];
+      if(!b){b=el("button","btn sm emob");b.type="button";b.dataset.e=v;b.textContent=v;b.style.fontSize="1.1rem";wire(b);wrapAny.parentNode.insertBefore(b,wrapAny);}
+      pick(b);}
+    if(anyIn)anyIn.oninput=function(){var v=firstEmoji(anyIn.value);anyIn.value="";if(v){markAny(v);anyIn.blur();}};
     var cbs=document.querySelectorAll("#cd_col .colb");
     cbs.forEach(function(b){
       if(b.dataset.c===(c.color||CD_COLORS[0]))b.classList.add("sel");

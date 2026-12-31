@@ -201,46 +201,50 @@ test("Home: a saved section order from before Today's Meals existed gets it afte
 });
 
 // ---------------- Countdowns ----------------
-test("countdowns: a short preset list, any emoji from the keyboard, and the last 2 new ones remembered", async () => {
+test("countdowns: a short preset list, ＋ for any emoji from the keyboard, and the last 2 new ones remembered", async () => {
   const { page, ctx } = await hub("phone");
   const save = () => page.locator("#modal .actions .btn.primary").last().click();
   const buttons = () => page.evaluate(() => [...document.querySelectorAll("#cd_emo .emob")].map((b) => b.dataset.e));
-  await page.evaluate(() => { state.countdowns = []; state.settings.cdRecentEmoji = []; countdownModal(); });
-  await page.waitForFunction(() => document.getElementById("cd_emo_any").oninput);   // wired just after the window opens
+  const selected = () => page.evaluate(() => (document.querySelector("#cd_emo .emob.primary") || {}).dataset?.e);
+  const open = async (fn) => { await page.evaluate(fn); await page.waitForFunction(() => document.getElementById("cd_emo_any").oninput); };
+  const type = async (e) => { await page.fill("#cd_emo_any", e); };
+  await open(() => { state.countdowns = []; state.settings.cdRecentEmoji = []; countdownModal(); });
   const presets = await buttons();
   assert.ok(presets.length <= 8, "at most 8 presets (" + presets.length + ")");
-  // a keyboard emoji
+  // a keyboard emoji becomes its own selected tile; ＋ stays ＋
   await page.fill("#cd_title", "Trip to Japan");
-  await page.fill("#cd_emo_any", "🗾");
-  assert.equal(await page.locator("#cd_emo .emob.primary").count(), 0, "typing an emoji unselects the preset");
+  await type("🗾");
+  assert.deepEqual(await buttons(), presets.concat(["🗾"]));
+  assert.equal(await selected(), "🗾");
+  assert.equal(await page.locator("#cd_emo_show").innerText(), "＋");
+  assert.equal(await page.inputValue("#cd_emo_any"), "", "the hidden box is emptied, ready for another");
   await save();
   assert.equal(await page.evaluate(() => state.countdowns[0].emoji), "🗾");
   // next time it's in the list, selected when editing that countdown
-  await page.evaluate(() => countdownModal(state.countdowns[0]));
+  await open(() => countdownModal(state.countdowns[0]));
   assert.deepEqual(await buttons(), presets.concat(["🗾"]));
-  assert.equal(await page.locator("#cd_emo .emob.primary").getAttribute("data-e"), "🗾");
-  assert.equal(await page.inputValue("#cd_emo_any"), "");
+  assert.equal(await selected(), "🗾");
   await page.evaluate(() => closeModal());
   // two more new ones: only the last 2 are kept, newest first; multi-part emoji stay whole
-  for (const e of ["🦕", "👨‍👩‍👧‍👦🎈"]) {
-    await page.evaluate(() => countdownModal());
-    await page.waitForFunction(() => document.getElementById("cd_emo_any").oninput);
-    await page.fill("#cd_emo_any", e);
-    await page.locator("#cd_emo_any").dispatchEvent("input");
-    await save();
-  }
+  for (const e of ["🦕", "👨‍👩‍👧‍👦🎈"]) { await open(() => countdownModal()); await type(e); await save(); }
   assert.equal(await page.evaluate(() => state.countdowns[2].emoji), "👨‍👩‍👧‍👦", "keeps just the first emoji, whole");
-  await page.evaluate(() => countdownModal());
-  await page.waitForFunction(() => document.getElementById("cd_emo_any").oninput);
+  await open(() => countdownModal());
   assert.deepEqual(await buttons(), presets.concat(["👨‍👩‍👧‍👦", "🦕"]));
   // a preset doesn't push anything out
   await page.locator("#cd_emo .emob").first().click();
-  assert.equal(await page.inputValue("#cd_emo_any"), "");
   await save();
   assert.deepEqual(await page.evaluate(() => cdRecent()), ["👨‍👩‍👧‍👦", "🦕"]);
-  // an old countdown whose emoji is neither a preset nor recent shows it in the ＋ box
-  await page.evaluate(() => countdownModal({ id: "old", title: "Old", date: todayStr(), emoji: "🎸" }));
-  assert.equal(await page.inputValue("#cd_emo_any"), "🎸");
+  // an older countdown with some other emoji shows it as its own selected tile, and ＋ is still there
+  await open(() => countdownModal({ id: "old", title: "Old", date: todayStr(), emoji: "🎸" }));
+  assert.equal(await selected(), "🎸");
+  assert.equal(await page.locator("#cd_emo_show").innerText(), "＋");
+  // ＋ looks like the other icon buttons: the text box on top is invisible and covers it exactly
+  const look = await page.evaluate(() => { const i = document.getElementById("cd_emo_any"), b = document.getElementById("cd_emo_show"), ir = i.getBoundingClientRect(), br = b.getBoundingClientRect(), p = document.querySelector("#cd_emo .emob").getBoundingClientRect();
+    return { opacity: getComputedStyle(i).opacity, covers: Math.abs(ir.left - br.left) < 1 && Math.abs(ir.width - br.width) < 1 && Math.abs(ir.height - br.height) < 1, sameHeight: Math.abs(br.height - p.height) < 2, font: parseFloat(getComputedStyle(i).fontSize) }; });
+  assert.equal(look.opacity, "0");
+  assert.ok(look.covers, "tapping anywhere on ＋ opens the keyboard");
+  assert.ok(look.sameHeight, "＋ is the same size as the other icons");
+  assert.ok(look.font >= 16, "16px text stops iPhones zooming in when the keyboard opens");
   await ctx.close();
 });
 
