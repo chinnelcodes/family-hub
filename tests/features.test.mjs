@@ -836,6 +836,18 @@ test("QR scanning: other QR codes are ignored, closing stops the camera, and no 
   await page.waitForFunction(() => /isn.t a Family Hub code/.test(document.getElementById("qr_msg").textContent), null, { timeout: 5000 });
   await page.evaluate(() => closeModal());
   assert.equal(await page.evaluate(() => [window.__cameraStopped, !!window.__got]).then(String), "true,false");
+  // an older tablet browser that refuses the "back camera" request still gets a camera
+  await page.evaluate(() => { const real = navigator.mediaDevices.getUserMedia; let first = true; window.__asks = 0;
+    navigator.mediaDevices.getUserMedia = (c) => { window.__asks++; if (first) { first = false; const e = new Error("facingMode"); e.name = "OverconstrainedError"; return Promise.reject(e); } return real(c); };
+    scanQrModal(() => {}); });
+  await page.waitForFunction(() => /isn.t a Family Hub code|Hold the QR/.test(document.getElementById("qr_msg").textContent), null, { timeout: 5000 });
+  assert.equal(await page.evaluate(() => window.__asks), 2, "it retried with any camera");
+  await page.evaluate(() => closeModal());
+  // when the camera fails, its own error is shown so we can tell what went wrong
+  await page.evaluate(() => { navigator.mediaDevices.getUserMedia = () => { const e = new Error("Could not start video source"); e.name = "NotReadableError"; return Promise.reject(e); }; scanQrModal(() => {}); });
+  await page.waitForFunction(() => /Camera said/.test(document.getElementById("qr_msg").textContent), null, { timeout: 5000 });
+  assert.match(await page.locator("#qr_msg").innerText(), /NotReadableError Could not start video source/);
+  await page.evaluate(() => closeModal());
   // a browser with no camera access (Fully Kiosk without Enable Webcam Access)
   await page.evaluate(() => { Object.defineProperty(navigator, "mediaDevices", { value: undefined, configurable: true }); scanQrModal(() => {}); });
   assert.match(await page.locator("#qr_msg").innerText(), /Enable Webcam Access/);

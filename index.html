@@ -3982,7 +3982,11 @@ function scanQrModal(onText){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg("This browser can\u2019t use the camera. In Fully Kiosk, turn on Enable Webcam Access (Settings \u2192 Web Content Settings), restart Fully, then try again.");return;}
   var decode=null;
   qrDecoder().then(function(d){decode=d;if(stopped)return;
-    return navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false}).then(function(st){
+    // older tablet browsers can refuse the "back camera" request, so fall back to any camera
+    return navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false}).catch(function(e){
+      if(e&&(e.name==="NotAllowedError"||e.name==="SecurityError"))throw e;
+      return navigator.mediaDevices.getUserMedia({video:true,audio:false});
+    }).then(function(st){
       if(stopped){st.getTracks().forEach(function(t){t.stop();});return;}
       stream=st;var v=document.getElementById("qr_vid");v.srcObject=st;try{var pl=v.play();if(pl&&pl.catch)pl.catch(function(){});}catch(e){}
       msg("Hold the QR code steady in front of the camera\u2026");
@@ -4001,10 +4005,11 @@ function scanQrModal(onText){
   }).catch(function(e){
     if(stopped)return;
     var n=e&&e.name;
-    msg(n==="NotAllowedError"||n==="SecurityError"?"Camera access was refused. Allow the camera for this app, and in Fully Kiosk turn on Enable Webcam Access (Settings \u2192 Web Content Settings), then try again."
+    msg((n==="NotAllowedError"||n==="SecurityError"?"Camera access was refused. Allow the camera for this app, and in Fully Kiosk turn on Enable Webcam Access (Settings \u2192 Web Content Settings), then try again."
       :n==="NotFoundError"?"No camera was found on this device."
       :(e&&e.message&&/QR reader/.test(e.message))?e.message
-      :"Couldn\u2019t start the camera. In Fully Kiosk, turn on Enable Webcam Access (Settings \u2192 Web Content Settings), then try again.");
+      :"Couldn\u2019t start the camera. In Fully Kiosk, turn on Enable Webcam Access (Settings \u2192 Web Content Settings) and allow Fully to use the camera in the tablet\u2019s app settings, then restart Fully and try again.")+
+      (n||e&&e.message?" (Camera said: "+(n||"")+(e&&e.message?" "+e.message:"")+")":""));
   });
 }
 function closeModal(){$("#modalBg").classList.remove("show");if(cooking)stopCooking();if(qrStop)qrStop();}
