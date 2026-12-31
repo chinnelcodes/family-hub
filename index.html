@@ -332,8 +332,12 @@ function scheduleSyncPush(){
   if(SYNC.pushTimer)clearTimeout(SYNC.pushTimer);
   SYNC.pushTimer=setTimeout(cloudPush,1500);
 }
+/* A device only sends its data after it has joined the family copy for this script URL,
+   so a brand-new device can never overwrite the family's data with a blank hub. */
+function syncJoined(){try{return localStorage.getItem("familyHub.joined")===state.settings.sync.gasUrl;}catch(e){return false;}}
+function markJoined(){try{localStorage.setItem("familyHub.joined",state.settings.sync.gasUrl);}catch(e){}}
 function cloudPush(){
-  if(!syncOn())return Promise.resolve();
+  if(!syncOn()||!syncJoined())return Promise.resolve();
   var rev=state._rev||0,s=state.settings.sync;
   return _encryptState().then(function(enc){
     var body=JSON.stringify({_rev:rev,enc:enc});
@@ -348,13 +352,13 @@ function cloudPull(initial,report){
   var fetchRec=fetch(s.gasUrl).then(function(r){return r.text();}).then(function(t){if(!t||!t.trim())return null;try{return JSON.parse(t);}catch(e){return null;}});
   return fetchRec
     .then(function(rec){
-      if(!rec||!rec.enc){ if(initial)cloudPush(); markSynced(); if(out)out.innerHTML='<span style="color:var(--good)">Connected. This device\u2019s data is now the encrypted shared copy.</span>'; return; }
-      if((rec._rev||0)<=(state._rev||0)){ markSynced(); if(out)out.innerHTML='<span style="color:var(--good)">Synced \u2713 (up to date)</span>'; return; }
+      if(!rec||!rec.enc){ if(initial){markJoined();cloudPush();} markSynced(); if(out)out.innerHTML='<span style="color:var(--good)">Connected. This device\u2019s data is now the encrypted shared copy.</span>'; return; }
+      if(syncJoined()&&(rec._rev||0)<=(state._rev||0)){ markSynced(); if(out)out.innerHTML='<span style="color:var(--good)">Synced \u2713 (up to date)</span>'; return; }
       return _decryptEnc(rec.enc,state.settings.sync.passphrase).then(function(remote){
         var keep={};DEVICE_LOCAL.forEach(function(k){keep[k]=state.settings[k];});
         state=remote;state.settings=state.settings||{};
         DEVICE_LOCAL.forEach(function(k){state.settings[k]=keep[k];});
-        persistLocalOnly();applyTheme(state.settings.theme);applyFont();updateHubTitle();render();markSynced();
+        markJoined();persistLocalOnly();applyTheme(state.settings.theme);applyFont();updateHubTitle();render();markSynced();
         if(out)out.innerHTML='<span style="color:var(--good)">Synced \u2713</span>';
       }).catch(function(){if(out)out.innerHTML='<span style="color:var(--bad)">Passphrase doesn\u2019t match the other devices \u2014 use the exact same one everywhere.</span>';});
     }).catch(function(){if(out)out.innerHTML='<span style="color:var(--bad)">Could not reach sync. Check the Bin ID/key and that the app is online over https.</span>';});
@@ -1878,7 +1882,12 @@ function renderPhotoTheater(body){
   var strip=el("div","filmstrip");
   photoList.forEach(function(mm,i){
     var t=el("div","fthumb"+(i===photoIdx?" active":""));
-    if(mm.type==="video")t.innerHTML='<div class="pv">▶</div>';
+    if(mm.priv){
+      var timg=el("img");timg.alt="";t.appendChild(timg);
+      if(mm.type==="video"){var tv=el("div","pv","▶");tv.style.background="rgba(0,0,0,.35)";t.appendChild(tv);}
+      (function(mm,timg){ensureThumb(mm).then(function(u){if(u)timg.src=u;}).catch(function(){});})(mm,timg);
+    }
+    else if(mm.type==="video")t.innerHTML='<div class="pv">▶</div>';
     else{var img=el("img");img.loading="lazy";img.src=mm.url;t.appendChild(img);}
     t.onclick=function(){photoIdx=i;renderPhotos();};
     strip.appendChild(t);
@@ -1900,10 +1909,28 @@ function renderSettings(){
   var dev=parentMode();
   if(!hasPin()){
     var setupCard=el("div","card");setupCard.style.border="2px solid var(--accent)";
-    setupCard.innerHTML='<h2 class="sec">First-time Setup</h2><div class="hint">Work through the <b>Setup</b> cards below, then set a <b>Parent PIN</b> to finish. After that the setup cards tuck away \u2014 a parent can bring them back with <b>Show setup</b>.</div>';
+    setupCard.innerHTML='<h2 class="sec">First-time Setup</h2>'+
+      '<div style="background:var(--panel2);border-radius:12px;padding:12px;margin-top:6px">'+
+        '<b>Adding another device to your family hub?</b>'+
+        '<div class="hint" style="margin-top:4px">Enter the same Script URL and family passphrase as your other devices. The family\u2019s calendar, chores, settings and Parent PIN come across, and setup is done.</div>'+
+        '<label class="fld">Script URL</label><input class="in" id="ft_url" placeholder="https://script.google.com/macros/s/\u2026/exec" value="'+esc(state.settings.sync.gasUrl||"")+'">'+
+        '<label class="fld">Family passphrase</label><input class="in" id="ft_pass" type="password" value="'+esc(state.settings.sync.passphrase||"")+'">'+
+        '<button class="btn good" id="ft_go" style="margin-top:10px">Connect this device</button>'+
+        '<div class="hint" id="sync_result" style="margin-top:8px"></div>'+
+      '</div>'+
+      '<div style="margin-top:14px"><b>Setting up Family Hub for the first time?</b>'+
+        '<div class="hint" style="margin-top:4px">Work through the <b>Setup</b> cards below (start with Cloud Sync), then set a <b>Parent PIN</b> to finish. After that the setup cards tuck away \u2014 a parent can bring them back with <b>Show setup</b>.</div></div>';
     var spb=el("button","btn primary","Set Parent PIN to finish setup");spb.style.marginTop="12px";spb.onclick=function(){setPinModal();};
     setupCard.appendChild(spb);
     v.appendChild(setupCard);
+    setTimeout(function(){var go=document.getElementById("ft_go");if(!go)return;go.onclick=function(){
+      var u=$("#ft_url").value.trim(),pw=$("#ft_pass").value,out=document.getElementById("sync_result");
+      if(!/^https:\/\/script\.google\.com\/.+\/exec/.test(u)){out.textContent="Paste the Web app URL from your script \u2014 it starts with https://script.google.com and ends in /exec.";return;}
+      if(!pw){out.textContent="Enter your family passphrase.";return;}
+      state.settings.sync.gasUrl=u;state.settings.sync.passphrase=pw;persistLocalOnly();
+      out.textContent="Connecting\u2026";
+      cloudPull(true,true).then(function(){if(current==="settings"&&syncJoined())renderSettings();});
+    };},0);
   }
   if(!dev){
     var introH=el("div","hint",'Everyday look-and-feel is below. Setup (members, sync, calendar, photos, backup) is locked — unlock it with the parent PIN.');introH.style.cssText="margin:4px 2px 12px";v.appendChild(introH);
@@ -2092,6 +2119,7 @@ function renderSettings(){
       :"This device doesn\u2019t report whether it\u2019s on Wi-Fi (iPhones and iPads don\u2019t). To keep it off mobile data, go to iPhone/iPad <b>Settings → Cellular</b> (or <b>Mobile Data</b>) and turn off <b>Safari</b>, which also covers this app on the Home Screen."));
   }
   var pdu=el("div","hint");pdu.style.marginTop="10px";pdc.appendChild(pdu);
+  var pws=el("div","hint");pws.id="warm_stat";pws.style.marginTop="6px";pdc.appendChild(pws);setTimeout(function(){showWarm();if(mediaStoreMode()==="save"&&!warmStat.running)fetchPrivateMedia(false).then(function(){warmCache();});},0);
   var pdr=el("div","row");pdr.style.marginTop="8px";
   var clr=el("button","btn sm","Clear saved photos");clr.onclick=function(){idbClear().then(function(){pdu.textContent="Saved photos cleared from this device.";});};
   pdr.appendChild(clr);pdc.appendChild(pdr);
@@ -2527,6 +2555,30 @@ function getPart(id,part){
     });
   });
 }
+/* "Save copies": quietly download every photo (then video) onto this device while on Wi-Fi,
+   so the slideshow never waits on Google. Already-saved pieces are skipped. */
+var warmStat={running:false,done:0,total:0};
+function warmCache(){
+  if(warmStat.running||mediaStoreMode()!=="save"||!mediaReady()||onMobileData()||navigator.onLine===false)return;
+  var items=privList.slice().sort(function(a,b){return (a.type==="video")-(b.type==="video");});
+  var keys=[];items.forEach(function(m){if(m.thumb)keys.push([m.id,"t"]);for(var i=0;i<m.parts;i++)keys.push([m.id,i]);});
+  if(!keys.length)return;
+  warmStat={running:true,done:0,total:keys.length};
+  var i=0;
+  function next(){
+    if(i>=keys.length||mediaStoreMode()!=="save"||onMobileData()){warmStat.running=false;showWarm();return;}
+    var k=keys[i++];
+    idbGet(k[0]+"_"+k[1]).then(function(c){return c?null:getPart(k[0],k[1]);}).catch(function(){})
+      .then(function(){warmStat.done++;if(warmStat.done%5===0||warmStat.done===warmStat.total)showWarm();setTimeout(next,mediaUploading?1500:50);});
+  }
+  next();
+}
+function showWarm(){var e=document.getElementById("warm_stat");if(!e)return;
+  if(mediaStoreMode()!=="save"){e.textContent="";return;}
+  if(warmStat.running)e.textContent="Saving photos to this device for a faster slideshow\u2026 "+Math.round(100*warmStat.done/Math.max(1,warmStat.total))+"%";
+  else if(warmStat.total)e.textContent="All photos and videos are saved on this device \u2014 the slideshow loads instantly.";
+  else e.textContent="";
+}
 function fetchPrivateMedia(force){
   if(!mediaReady()||mediaStoreMode()==="upload")return Promise.resolve([]);
   if(!force&&privListP)return privListP;
@@ -2545,7 +2597,7 @@ function fetchPrivateMedia(force){
     }));
   }).then(function(list){
     privList=list.filter(Boolean).sort(function(a,b){return b.added-a.added;});
-    privListAt=Date.now();privListP=null;return privList;
+    privListAt=Date.now();privListP=null;setTimeout(warmCache,3000);return privList;
   }).catch(function(){privListP=null;return privList;});
   return privListP;
 }
@@ -2565,7 +2617,21 @@ function ensureThumb(m){
   if(!m.priv)return Promise.resolve(m.url);
   if(m.thumbUrl)return Promise.resolve(m.thumbUrl);
   if(!m.thumb)return m.type==="image"?ensureUrl(m):Promise.resolve(null);
-  return getPart(m.id,"t").then(decPart).then(function(buf){m.thumbUrl=URL.createObjectURL(new Blob([buf],{type:"image/jpeg"}));return m.thumbUrl;});
+  if(m._tp)return m._tp;
+  function load(){return getPart(m.id,"t").then(decPart);}
+  m._tp=thumbSlot(function(){return load().catch(function(){return new Promise(function(r){setTimeout(r,800);}).then(load);});})
+    .then(function(buf){m.thumbUrl=URL.createObjectURL(new Blob([buf],{type:"image/jpeg"}));m._tp=null;return m.thumbUrl;})
+    .catch(function(e){m._tp=null;throw e;});
+  return m._tp;
+}
+/* at most 4 thumbnails downloading at once, so a big library doesn't swamp the script */
+var thumbQ=[],thumbActive=0;
+function thumbSlot(fn){
+  return new Promise(function(res,rej){
+    thumbQ.push(function(){thumbActive++;fn().then(res,rej).then(done,done);});
+    function done(){thumbActive--;var nx=thumbQ.shift();if(nx)nx();}
+    if(thumbActive<4){var nx=thumbQ.shift();if(nx)nx();}
+  });
 }
 function canvasBlob(src,w,h,max,q){
   var sc=Math.min(1,max/Math.max(w,h)),cw=Math.max(1,Math.round(w*sc)),ch=Math.max(1,Math.round(h*sc));
@@ -2749,7 +2815,9 @@ function showSlide(){
     Promise.all(pending.map(function(x){return ensureUrl(x).catch(function(){x.bad=true;});})).then(function(){showSlide();});
     return;
   }
-  setTimeout(function(){var nx=mediaCache[(slideIdx+need.length)%len];if(nx&&nx.priv&&!nx.url&&!nx.bad)ensureUrl(nx).catch(function(){nx.bad=true;});},800);
+  // get the next few ready while this one is on screen (photos; a video only if it's next)
+  (function(){var q=[];for(var a=0;a<4&&a<len;a++){var nx=mediaCache[(slideIdx+need.length+a)%len];if(nx&&nx.priv&&!nx.url&&!nx.bad&&q.indexOf(nx)<0&&(nx.type==="image"||a===0))q.push(nx);}
+    q.reduce(function(pr,x){return pr.then(function(){return ensureUrl(x).catch(function(){x.bad=true;});});},Promise.resolve());})();
   var now=new Date();
   var ov='<div class="ov"><div class="t">'+now.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"})+'</div><div class="d">'+now.toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"})+'</div></div>';
 
