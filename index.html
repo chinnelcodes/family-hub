@@ -6,7 +6,6 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Family Hub">
 <meta name="application-name" content="Family Hub">
 <meta name="theme-color" content="#ffffff">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
@@ -27,14 +26,21 @@
     font-family:var(--font,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif);
     font-size:var(--fs);-webkit-user-select:none;user-select:none;overflow:hidden}
   h2{font-weight:600}
-  header,nav{background:var(--panel);background:color-mix(in srgb,var(--panel) 70%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+  /* solid header and menu: iOS can blur text inside frosted-glass areas when installed on the Home Screen */
+  header,nav{background:var(--panel);background:color-mix(in srgb,var(--panel) 92%,var(--bg))}
   button{font-family:inherit;font-size:1rem;cursor:pointer;border:none;color:inherit;background:none}
   input,select,textarea{font-family:inherit;font-size:1rem}
   .app{display:flex;flex-direction:column;height:100%}
+  /* fill the whole screen on iPhone/iPad Home Screen apps, including the strip behind the home indicator */
+  html{background-color:var(--bg)}
+  body{min-height:100vh;min-height:100dvh}
+  .app{height:100vh;height:100dvh}
 
   /* Top bar */
   header{display:flex;align-items:center;gap:16px;padding:calc(14px + env(safe-area-inset-top)) 20px 14px;border-bottom:1px solid var(--line)}
-  header .hubtitle{font-size:.8rem;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--accent)}
+  /* installed on the Home Screen: keep the hub name clear of the status-bar blur iOS adds at the very top */
+  @media (display-mode: standalone){header{padding-top:calc(24px + env(safe-area-inset-top))}}
+  header .hubtitle{font-size:.8rem;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--accent);color:color-mix(in srgb,var(--accent) 78%,var(--text));-webkit-font-smoothing:antialiased}
   header .hubtitle:empty{display:none}
   header .clock{font-size:1.5rem;font-weight:500;letter-spacing:.3px}
   header .date{color:var(--dim);font-size:1rem}
@@ -60,7 +66,7 @@
     nav button{flex:0 0 auto;min-width:62px;font-size:.68rem}
   }
 
-  main{flex:1;min-width:0;overflow-y:auto;padding:18px;-webkit-overflow-scrolling:touch}
+  main{flex:1;min-width:0;overflow-y:auto;padding:18px;padding-bottom:calc(18px + env(safe-area-inset-bottom));-webkit-overflow-scrolling:touch}
   .view{display:none}
   .view.active{display:block}
   .view.slide-l{animation:fhSlideL .22s ease-out}
