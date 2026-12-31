@@ -296,6 +296,40 @@ test("Photos show straight away when the app opens (remembered list, thumbnails 
   await ctx.close();
 });
 
+test("recipe photos show straight away when the app opens, even when Google is slow", async () => {
+  const sc = H.fakeScript();
+  const slow = { handle: async (route) => { await new Promise((r) => setTimeout(r, 1500)); return sc.handle(route); }, get log() { return sc.log; } };
+  const { page, ctx } = await H.openHub("phone", { script: slow });
+  await page.evaluate(async (url) => {
+    state.settings.sync = { gasUrl: url, passphrase: "pw" }; state.settings.mediaStore = "stream"; persistLocalOnly();
+    localStorage.setItem("familyHub.joined", url);
+    state.recipes = [];
+    for (let k = 0; k < 3; k++) {
+      const c = document.createElement("canvas"); c.width = 900; c.height = 600; const x = c.getContext("2d"); x.fillStyle = "hsl(" + k * 100 + ",60%,50%)"; x.fillRect(0, 0, 900, 600);
+      const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9));
+      const id = await uploadRecipePhoto(new File([blob], "r" + k + ".jpg", { type: "image/jpeg" }));
+      state.recipes.push({ id: "r" + k, name: "Recipe " + k, photoId: id, ingredients: "", steps: "" });
+    }
+    save();
+  }, H.SCRIPT_URL);
+  const ready = () => document.querySelectorAll("#view-recipes .rthumb").length === 3 && [...document.querySelectorAll("#view-recipes .rthumb")].every((i) => i.complete && i.naturalWidth > 0);
+  await H.show(page, "recipes");
+  await page.waitForFunction(ready, null, { timeout: 30000 });
+  await page.reload();
+  await page.waitForFunction(() => typeof state === "object");
+  sc.log.length = 0;
+  const t0 = Date.now();
+  await H.show(page, "recipes");
+  await page.waitForFunction(ready, null, { timeout: 30000 });
+  const took = Date.now() - t0;
+  assert.ok(took < 1000, "recipe photos took " + took + "ms to show; they shouldn't wait for Google");
+  assert.equal(sc.log.filter((l) => l.media === "get").length, 0, "recipe photos should come from the device");
+  // and the full photo in the recipe opens from the device too
+  await page.evaluate(() => recipeView(state.recipes[0]));
+  await page.waitForFunction(() => { const i = document.getElementById("rv_photo"); return i && i.complete && i.naturalWidth > 0; }, null, { timeout: 5000 });
+  await ctx.close();
+});
+
 // ---------------- Parent PIN and new devices ----------------
 test("Parent PIN unlocks as soon as the right digits are typed (no Enter key on phone keypads)", async () => {
   const { page, ctx } = await hub("phone");
