@@ -39,6 +39,10 @@
 
   /* Top bar */
   header{display:flex;align-items:center;gap:16px;padding:calc(14px + env(safe-area-inset-top)) 20px 14px;border-bottom:1px solid var(--line)}
+  /* Home Screen app: keep the small hub name clear of the band iOS blurs at the top of the screen */
+  @media (display-mode: standalone){header{padding-top:calc(30px + env(safe-area-inset-top))}}
+  /* phones: shorter header (weather shows icon + temperature only; the date fits on one line) */
+  @media (max-width:500px){header{gap:10px;padding-bottom:10px}header .wx .wxl{display:none}header .wx{padding:0 12px}header .date{font-size:.92rem;white-space:nowrap}html body main{padding-top:10px}}
   header .hubtitle{font-size:.8rem;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--accent);color:color-mix(in srgb,var(--accent) 78%,var(--text));-webkit-font-smoothing:antialiased}
   header .hubtitle:empty{display:none}
   header .clock{font-size:1.5rem;font-weight:500;letter-spacing:.3px}
@@ -2956,7 +2960,7 @@ function updateWeather(){
       var c=j.current,inf=wxInfo(c.weather_code,c.is_day),d=j.daily||{};
       var hl=(d.temperature_2m_max&&d.temperature_2m_max.length)?'<span class="wxhl">H '+Math.round(d.temperature_2m_max[0])+'° L '+Math.round(d.temperature_2m_min[0])+'°</span>':'';
       wx.title=inf.t+(w.label?" · "+w.label:"");
-      wx.innerHTML=WX_ICONS[inf.i]+'<span>'+(w.label?esc(w.label)+" ":"")+Math.round(c.temperature_2m)+'°C</span>'+hl;
+      wx.innerHTML=WX_ICONS[inf.i]+'<span>'+(w.label?'<span class="wxl">'+esc(w.label)+' </span>':'')+Math.round(c.temperature_2m)+'°C</span>'+hl;
       var m=document.getElementById("wx_modal");if(m&&$("#modalBg").classList.contains("show"))weatherModal();
     }).catch(function(){});
 }
