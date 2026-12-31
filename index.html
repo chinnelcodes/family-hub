@@ -267,6 +267,11 @@
   @media (max-width:500px){.recipe-cards{grid-template-columns:1fr}}
   .rview ol{margin:6px 0 0;padding-left:22px}.rview ol li{margin:0 0 8px;line-height:1.45}
   .rview ul{margin:6px 0 0;padding-left:20px}.rview ul li{margin:0 0 4px}
+  .rview.cook ol li,.rview.cook ul li{cursor:pointer;font-size:1.05rem}
+  .rview.cook li.done{text-decoration:line-through;opacity:.45}
+  .mealrec{flex:1;min-width:0;text-align:left;display:flex;flex-direction:column;justify-content:center;gap:1px;padding:7px 12px;border-radius:12px;background:color-mix(in srgb,var(--accent) 14%,var(--panel2));border:1.5px solid var(--accent);color:var(--text)}
+  .mealrec b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mealrec span{font-size:.75rem;color:var(--dim)}
+  #meal_today{scroll-margin-top:8px}
   .rcard{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px}
   .rtags{display:flex;flex-wrap:wrap;gap:5px}
   .rtag{font-size:.7rem;font-weight:700;background:var(--accent);color:#07122b;padding:2px 8px;border-radius:999px}
@@ -773,6 +778,7 @@ function render(){
   if(fn)fn();
 }
 function switchView(v){
+  if(v==="meals"&&current!=="meals"){mealWeek=new Date();mealJump=true;}   // Meals opens on this week, scrolled to today
   if(v==="cal"&&current!=="cal"){calCursor=new Date();calMode="week";if(typeof gcalTick==="function")gcalTick(60000);}   // the calendar always opens on today, freshly synced
   current=v;
   var tabs=document.querySelectorAll("#tabs button");
@@ -785,14 +791,15 @@ function switchView(v){
 }
 
 /* ----- Dashboard ----- */
-var DASH_KEYS=["reminders","countdowns","whiteboard","schedule","chores","lists"];
-var DASH_TITLES={reminders:"Reminders",countdowns:"Countdowns",whiteboard:"Family Whiteboard",schedule:"Today's Schedule",chores:"Today's Chores",lists:"Lists"};
+var DASH_KEYS=["reminders","countdowns","whiteboard","schedule","meals","chores","lists"];
+var DASH_TITLES={reminders:"Reminders",countdowns:"Countdowns",whiteboard:"Family Whiteboard",schedule:"Today's Schedule",meals:"Today's Meals",chores:"Today's Chores",lists:"Lists"};
 var SVGA='viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"';
 var ICONS={
   reminders:'<svg '+SVGA+'><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',
   countdowns:'<svg '+SVGA+'><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>',
   whiteboard:'<svg '+SVGA+'><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
   schedule:'<svg '+SVGA+'><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',
+  meals:'<svg '+SVGA+'><path d="M4 3v6a3 3 0 0 0 6 0V3M7 3v18M20 15V3a4 4 0 0 0-4 4v6a2 2 0 0 0 2 2h2Zm0 0v6"/></svg>',
   chores:'<svg '+SVGA+'><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>',
   lists:'<svg '+SVGA+'><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>'
 };
@@ -841,7 +848,7 @@ function startDictation(inputEl){
 }
 function dashOrder(){
   var o=(state.settings.dashOrder&&state.settings.dashOrder.length)?state.settings.dashOrder.slice():DASH_KEYS.slice();
-  DASH_KEYS.forEach(function(k){if(o.indexOf(k)<0)o.push(k);});
+  DASH_KEYS.forEach(function(k,i){if(o.indexOf(k)<0){var p=i?o.indexOf(DASH_KEYS[i-1]):-1;o.splice(p+1,0,k);}});   // new sections slot in after their neighbour
   return o.filter(function(k){return DASH_KEYS.indexOf(k)>=0;});
 }
 function moveDash(key,dir){
@@ -975,6 +982,19 @@ function buildSection(key,ts){
       evCard.appendChild(it);
     });
     return evCard;
+  }
+  if(key==="meals"){
+    var mc=el("div","card"),m=(state.meals||{})[ts]||{},shown=0;
+    [["b","Breakfast"],["l","Lunch"],["dn","Dinner"]].forEach(function(sl){
+      var val=String(m[sl[0]]||"").trim();if(!val)return;shown++;
+      var r=recipeByName(val),it=el("div","item");
+      it.innerHTML='<div class="txt"><div class="mini">'+sl[1]+'</div><div style="font-weight:600">'+esc(val)+'</div></div>'+(r?'<span class="btn sm primary" style="pointer-events:none">Cook</span>':'');
+      it.style.cursor="pointer";
+      it.onclick=function(){if(r)recipeView(r,{cook:true});else switchView("meals");};
+      mc.appendChild(it);
+    });
+    if(!shown){var e=el("div","empty","Nothing planned");e.style.cursor="pointer";e.onclick=function(){switchView("meals");};mc.appendChild(e);}
+    return mc;
   }
   if(key==="chores"){
     var wrap=el("div","kid-scroll");var any=false;
@@ -1724,7 +1744,7 @@ function renderRecipes(){
   v.appendChild(rc);
 }
 /* ----- Meals ----- */
-var mealWeek=new Date();
+var mealWeek=new Date(),mealJump=false;
 function mealWeekStart(){var s=new Date(mealWeek);s.setDate(s.getDate()-s.getDay());s.setHours(0,0,0,0);return s;}
 function renderMeals(){
   var v=$("#view-meals");v.innerHTML="";
@@ -1781,12 +1801,13 @@ function renderMeals(){
     var d=new Date(start);d.setDate(start.getDate()+i);var ds=fmtDate(d);
     var m=state.meals[ds]||{b:"",l:"",dn:""};
     var card=el("div","card");card.style.marginBottom="10px";
-    if(ds===ts)card.style.borderColor="var(--accent)";
+    if(ds===ts){card.style.borderColor="var(--accent)";card.id="meal_today";}
     card.appendChild(el("div","flex-between",'<b>'+DOW[d.getDay()]+' '+d.getDate()+'</b>'));
     [["b","Breakfast"],["l","Lunch"],["dn","Dinner"]].forEach(function(slot){
       var wrap=el("div","slot");wrap.style.display="flex";wrap.style.gap="8px";wrap.style.margin="6px 0";
       var lab=el("div","lab",slot[1]);lab.style.width="80px";lab.style.color="var(--dim)";lab.style.fontSize=".8rem";lab.style.flex="0 0 auto";lab.style.paddingTop="12px";
-      var inp=el("input","in");inp.value=m[slot[0]]||"";inp.placeholder="Type a meal\u2026";inp.style.minWidth="0";
+      var curVal=m[slot[0]]||"",curRec=recipeByName(curVal);
+      var inp=el("input","in");inp.value=curVal;inp.placeholder="Type a meal\u2026";inp.style.minWidth="0";
       var pick=el("button","iconbtn");pick.type="button";pick.title="Pick a recipe";pick.setAttribute("aria-label","Pick a recipe");
       pick.innerHTML='<svg '+SVGA+'><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M8 7h7M8 11h5"/></svg>';
       pick.style.cssText="flex:0 0 auto;width:44px;height:44px";
@@ -1794,14 +1815,21 @@ function renderMeals(){
         function setMeal(v){state.meals[ds]=state.meals[ds]||{b:"",l:"",dn:""};state.meals[ds][key]=v;save();}
         function mark(){var r=recipeByName(inp.value);pick.style.color=r?"var(--accent)":"";pick.title=r?"View or change the recipe":"Pick a recipe";}
         inp.onchange=function(){setMeal(inp.value.trim());mark();};
-        pick.onclick=function(){mealPickModal(label,inp.value,function(v){inp.value=v;setMeal(v);mark();});};
+        pick.onclick=function(){mealPickModal(label,inp.value,function(v){setMeal(v);renderMeals();});};
         mark();
       })(ds,slot[0],inp,pick,DOW[d.getDay()]+" "+slot[1]);
-      wrap.appendChild(lab);wrap.appendChild(inp);wrap.appendChild(pick);
+      wrap.appendChild(lab);
+      if(curRec){   // a recipe: show it as a card you can tap to cook
+        var rb=el("button","mealrec");rb.type="button";rb.innerHTML='<b>'+esc(curRec.name)+'</b><span>Tap to cook</span>';
+        (function(r){rb.onclick=function(){recipeView(r,{cook:true});};})(curRec);
+        wrap.appendChild(rb);
+      }else wrap.appendChild(inp);
+      wrap.appendChild(pick);
       card.appendChild(wrap);
     });
     v.appendChild(card);
   }
+  if(mealJump){mealJump=false;setTimeout(function(){var t=document.getElementById("meal_today");if(t&&t.scrollIntoView)t.scrollIntoView({block:"start"});},0);}
 }
 var recipeFilter="all",recipeSearch="";
 function recipeByName(n){n=String(n||"").trim().toLowerCase();if(!n)return null;return (state.recipes||[]).filter(function(r){return (r.name||"").trim().toLowerCase()===n;})[0]||null;}
@@ -1910,9 +1938,14 @@ function timerAdd(mins){timerState.remaining+=mins*60;updateTimerDisplay();}
 function timerDone(){timerPause();beep();infoModal("⏰ Kitchen timer done!");}
 /* recipe text helpers: one item per line; leading "1." / "-" / "•" removed */
 function recipeLines(t){return String(t||"").split(/\n+/).map(function(l){return l.replace(/^\s*(?:\d+[.)]|[-•*])\s*/,"").trim();}).filter(Boolean);}
-function recipeView(r){
+var cookLock=null,cooking=false;
+function startCooking(){cooking=true;try{if(navigator.wakeLock)navigator.wakeLock.request("screen").then(function(l){cookLock=l;}).catch(function(){});}catch(e){}}
+function stopCooking(){cooking=false;if(cookLock){try{cookLock.release();}catch(e){}cookLock=null;}}
+function recipeView(r,opts){
+  opts=opts||{};
   var ing=recipeLines(r.ingredients),st=recipeLines(r.steps);
-  var html='<div class="rview">'+
+  var html='<div class="rview'+(opts.cook?' cook':'')+'">'+
+    (opts.cook&&st.length?'<div class="hint" style="margin-bottom:6px">Cooking mode: the screen stays on. Tap a step when it\u2019s done.</div>':'')+
     (r.photoId?'<img class="rphoto" id="rv_photo" alt="">':'')+
     ((r.tags||[]).length?'<div class="rtags" style="margin-bottom:6px">'+r.tags.map(function(t){return '<span class="rtag">'+esc(t)+'</span>';}).join("")+'</div>':'')+
     (ing.length?'<label class="fld">Ingredients</label><ul>'+ing.map(function(l){return '<li>'+esc(l)+'</li>';}).join("")+'</ul>':'')+
@@ -1924,6 +1957,11 @@ function recipeView(r){
   openModal(r.name||"Recipe",html,null,null);
   var act=document.querySelector("#modal .actions");
   var ed=el("button","btn primary","Edit");ed.onclick=function(){closeModal();recipeModal(r);};act.appendChild(ed);
+  if(opts.cook){
+    startCooking();
+    document.querySelectorAll("#modal .rview ol li").forEach(function(li){li.onclick=function(){li.classList.toggle("done");};});
+    document.querySelectorAll("#modal .rview ul li").forEach(function(li){li.onclick=function(){li.classList.toggle("done");};});
+  }
   if(r.photoId)recipePhoto(r.photoId,false).then(function(u){var im=document.getElementById("rv_photo");if(im&&u)im.src=u;else if(im)im.remove();});
 }
 /* recipe photos live in the encrypted media store (kind "recipe"); returns an object URL or null */
@@ -2656,7 +2694,7 @@ function openModal(title,bodyHtml,onSave,onDelete){
   m.appendChild(act);
   $("#modalBg").classList.add("show");
 }
-function closeModal(){$("#modalBg").classList.remove("show");}
+function closeModal(){$("#modalBg").classList.remove("show");if(cooking)stopCooking();}
 $("#modalBg").onclick=function(e){if(e.target===$("#modalBg")&&!importBusy)closeModal();};   // an import in progress can't be closed by accident
 function confirmModal(msg,onYes){
   openModal("Please confirm,",'<div class="hint">'+esc(msg)+'</div>',function(){closeModal();onYes();},null);
@@ -3124,7 +3162,7 @@ function resetIdle(){
   if(idleTimer)clearTimeout(idleTimer);
   if(state.settings.saverOn===false)return;   // screensaver switched off on this device
   var ms=Math.max(1,state.settings.saverMins||5)*60000;
-  idleTimer=setTimeout(startSaver,ms);
+  idleTimer=setTimeout(function(){if(cooking){resetIdle();return;}startSaver();},ms);   // no slideshow while a recipe is open for cooking
 }
 ["click","touchstart","keydown","mousemove"].forEach(function(ev){
   document.addEventListener(ev,function(){
