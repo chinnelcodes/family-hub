@@ -212,6 +212,7 @@
   /* photos */
   .photo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
   .photo-grid .ph{position:relative;aspect-ratio:1/1;border-radius:10px;overflow:hidden;background:var(--panel2);cursor:pointer}
+  .photo-grid .ph .phdel{position:absolute;top:6px;right:6px;width:30px;height:30px;border-radius:50%;border:none;background:rgba(0,0,0,.6);color:#fff;font-size:15px;line-height:30px;padding:0;cursor:pointer;z-index:2}
   .photo-grid .ph img{width:100%;height:100%;object-fit:cover;display:block}
   .photo-grid .ph .pv,.fthumb .pv{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:1.5rem;color:#fff;background:#000}
   .stage{background:#000;border-radius:14px;overflow:hidden;height:52vh;min-height:240px;display:flex;align-items:center;justify-content:center}
@@ -1811,6 +1812,7 @@ function renderPhotos(){
   }
   var play=el("button","btn primary sm");play.innerHTML=ICON_SAVER+"Slideshow";play.onclick=function(){startSaver();};
   right.appendChild(play);
+  var pptb=parentToggleBtn();if(pptb){pptb.title="Unlock to delete photos";right.appendChild(pptb);}
   head.appendChild(right);
   v.appendChild(head);
   var mst=el("div","hint");mst.id="media_status";mst.style.margin="-4px 0 10px";v.appendChild(mst);
@@ -1845,6 +1847,7 @@ function renderPhotoGrid(body){
     else if(m.type==="video")ph.innerHTML='<div class="pv">▶</div>';
     else{var img=el("img");img.loading="lazy";img.src=m.url;ph.appendChild(img);}
     ph.onclick=function(){photoIdx=i;photoMode="theater";renderPhotos();};
+    if(m.priv&&parentMode()){var dx=el("button","phdel","✕");dx.title="Delete";dx.onclick=function(e){e.stopPropagation();deletePrivate(m,function(){renderPhotos();});};ph.appendChild(dx);}
     grid.appendChild(ph);
   });
   body.appendChild(grid);
@@ -1875,7 +1878,7 @@ function renderPhotoTheater(body){
     snd.onclick=function(){photoSound=!photoSound;renderPhotos();};
     ctr.appendChild(snd);
   }
-  if(m.priv){var del=el("button","btn sm","🗑 Delete");del.onclick=function(){deletePrivate(m,function(){if(photoIdx>0)photoIdx--;renderPhotos();});};ctr.appendChild(del);}
+  if(m.priv&&parentMode()){var del=el("button","btn sm","🗑 Delete");del.onclick=function(){deletePrivate(m,function(){if(photoIdx>0)photoIdx--;renderPhotos();});};ctr.appendChild(del);}
   ctr.appendChild(next);
   body.appendChild(ctr);
 
