@@ -222,6 +222,9 @@
   .starpill{display:inline-flex;align-items:center;gap:4px;font-size:.75rem;font-weight:700;line-height:1;padding:4px 9px 4px 7px;border-radius:999px;background:color-mix(in srgb,var(--warn) 30%,var(--panel));color:var(--text);white-space:nowrap;vertical-align:middle}
   .starpill .s{font-size:.85em}
   .mini .starpill{margin-left:6px;font-size:.7rem;padding:3px 8px 3px 6px}
+  .taskbonus{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--panel2);color:var(--dim);font-size:.82rem;line-height:1.5}
+  .taskbonus .tbn{float:right;font-weight:700;color:var(--text)}
+  .taskbonus.got{background:color-mix(in srgb,var(--good) 18%,var(--panel2));color:var(--text);font-weight:600}
   .kidcard .empty-mini{color:var(--dim);font-size:.85rem;padding:8px 0}
 
   .sec-head{display:flex;align-items:center;justify-content:space-between;margin:4px 2px 10px}
@@ -697,6 +700,23 @@ function greeting(){var h=new Date().getHours();if(h<12)return "Good morning";if
 function daysUntil(dateStr){var t=new Date();t.setHours(0,0,0,0);var d=parseDate(dateStr);d.setHours(0,0,0,0);return Math.round((d-t)/86400000);}
 
 /* star balance per person */
+/* Task-list bonus: tasks are 0-star chores. Finishing every task due that day earns a bonus (set in Settings).
+   The bonus is recorded when the last task is ticked, so changing the setting later doesn't rewrite the past. */
+function taskBonusStars(){var b=state.settings.taskBonus;return b==null?1:Math.max(0,+b||0);}
+function tasksDue(pid,ds){return state.chores.filter(function(c){return c.personId===pid&&!(+c.stars)&&choreFreq(c)!=="weekly"&&choreDue(c,ds);});}
+function updateTaskBonus(pid,ds){
+  if(!pid||pid==="open")return;
+  state.taskBonuses=state.taskBonuses||{};var mine=state.taskBonuses[pid]=state.taskBonuses[pid]||{};
+  var t=tasksDue(pid,ds),all=t.length>0&&t.every(function(c){return !!(c.done&&c.done[ds]);});
+  if(all&&taskBonusStars()>0){if(!mine[ds])mine[ds]=taskBonusStars();}else delete mine[ds];
+}
+function taskBonusLine(pid,ds){   // "Finish all 5 tasks today for ⭐ 1" / "All tasks done! ⭐ 1 bonus"
+  var t=tasksDue(pid,ds),b=taskBonusStars();if(!t.length||(!b&&!((state.taskBonuses||{})[pid]||{})[ds]))return null;
+  var got=((state.taskBonuses||{})[pid]||{})[ds],done=t.filter(function(c){return !!(c.done&&c.done[ds]);}).length;
+  var e=el("div","taskbonus"+(got?" got":""));
+  e.innerHTML=got?'\ud83c\udf89 All tasks done! <span class="starpill"><span class="s">\u2b50</span>'+got+'</span> bonus':'Finish all '+t.length+' task'+(t.length===1?'':'s')+' today for a bonus <span class="starpill"><span class="s">\u2b50</span>'+b+'</span> <span class="tbn">'+done+'/'+t.length+'</span>';
+  return e;
+}
 function starTag(c){return +c.stars?'<span class="starpill" title="Earns '+(+c.stars)+' star'+(+c.stars===1?'':'s')+'"><span class="s">\u2b50</span>'+(+c.stars)+'</span>':'';}   // tasks (0 stars) show no star label
 function starBalance(pid){
   var earned=0,spent=0;
@@ -705,6 +725,7 @@ function starBalance(pid){
     if(c.personId===pid){for(var ds in (c.done||{})){if(c.done[ds])earned+=st;}}
     else if(c.personId==="open"){for(var ds2 in (c.doneBy||{})){if(c.doneBy[ds2]===pid)earned+=st;}}
   });
+  var tb=(state.taskBonuses||{})[pid]||{};for(var bd in tb)earned+=+tb[bd]||0;   // task-list bonuses
   state.redemptions.forEach(function(r){if(r.personId===pid){var rw=state.rewards.filter(function(x){return x.id===r.rewardId;})[0];spent+=rw?(+rw.cost||0):(+r.cost||0);}});
   return earned-spent;
 }
@@ -1061,6 +1082,7 @@ function buildSection(key,ts){
         row.querySelector(".chk").onclick=function(){toggleChore(c.id,ts);};
         card.appendChild(row);
       });
+      var tbl=taskBonusLine(p.id,ts);if(tbl)card.appendChild(tbl);
       wrap.appendChild(card);any=true;
     });
     if(!any)wrap.appendChild(el("div","mini","Add family members in Settings."));
@@ -1469,6 +1491,7 @@ function renderChores(){
       if(pm)it.querySelector(".x").onclick=function(e){e.stopPropagation();choreModal(c);};
       card.appendChild(it);
     });
+    var tbl=taskBonusLine(p.id,ts);if(tbl)card.appendChild(tbl);
     v.appendChild(card);
   });
   // open / anyone chores
@@ -1614,14 +1637,23 @@ function importChoresText(text){
 function choreImportModal(){
   openModal("Import chores",'<div class="hint">Choose a chores file. Each chore goes to the family members it names. Chores someone already has get the file\u2019s stars and schedule; what\u2019s been ticked off stays.</div><button type="button" class="btn primary" id="ci_file" style="margin-top:12px">Choose chores file\u2026</button><div class="hint" id="ci_msg" style="margin-top:10px"></div>',null,null);
   setTimeout(function(){var b=document.getElementById("ci_file");if(!b)return;b.onclick=function(){
-    var f=document.createElement("input");f.type="file";f.accept=".json,application/json";
-    f.onchange=function(){var file=f.files&&f.files[0];if(!file)return;var rd=new FileReader();rd.onload=function(){
-      var r=importChoresText(String(rd.result||"")),m=document.getElementById("ci_msg");
-      if(r.error){if(m)m.textContent=r.error;return;}
-      var parts=[r.added+" chore"+(r.added===1?"":"s")+" added"];if(r.updated)parts.push(r.updated+" updated");if(r.skipped)parts.push(r.skipped+" already up to date");
-      var txt=parts.join(", ")+"."+(r.unknown.length?" No family member called "+r.unknown.join(", ")+", so those were left out (add them in Settings, then import again).":"");
-      closeModal();render();infoModal(txt);
-    };rd.readAsText(file);};f.click();
+    var m=document.getElementById("ci_msg");
+    // same picker as the recipe import: iPhones grey out a .json file unless text files are allowed too
+    var f=document.createElement("input");f.type="file";f.accept="application/json,.json,text/plain,.txt";
+    f.style.display="none";document.body.appendChild(f);
+    f.onchange=function(){var file=f.files&&f.files[0];f.remove();if(!file)return;
+      if(m)m.textContent="Reading \u201c"+file.name+"\u201d\u2026";
+      var rd=new FileReader();
+      rd.onerror=function(){if(m)m.textContent="Couldn\u2019t read that file. Try choosing it again.";};
+      rd.onload=function(){
+        var r=importChoresText(String(rd.result||""));
+        if(r.error){if(m)m.textContent=r.error;return;}
+        var parts=[r.added+" chore"+(r.added===1?"":"s")+" added"];if(r.updated)parts.push(r.updated+" updated");if(r.skipped)parts.push(r.skipped+" already up to date");
+        var txt=parts.join(", ")+"."+(r.unknown.length?" No family member called "+r.unknown.join(", ")+", so those were left out (add them in Settings, then import again).":"");
+        render();if(m)m.innerHTML='<b style="color:var(--text)">\u2713 '+esc(txt)+'</b>';
+        var go=document.getElementById("ci_file");if(go){go.textContent="Done";go.onclick=function(){closeModal();};}
+      };rd.readAsText(file);};
+    f.click();
   };},0);
 }
 function toggleChore(id,ds){
@@ -1629,6 +1661,7 @@ function toggleChore(id,ds){
     if(c.id===id){c.done=c.done||{};var k=choreDoneKey(c,ds);if(k)delete c.done[k];else c.done[ds]=true;}
     return c;
   });
+  var tc=state.chores.filter(function(x){return x.id===id;})[0];if(tc)updateTaskBonus(tc.personId,ds);
   save();render();
 }
 function claimOpenChore(id,ds){
@@ -2707,6 +2740,13 @@ function renderSettings(){
     '<div id="s_result" class="hint" style="margin-top:10px"></div>'+
     '';
   parentBox.appendChild(sc);gateTag(sc,"Parent");
+
+  // task-list bonus
+  var tbc=el("div","card");
+  tbc.innerHTML='<h2 class="sec">Task List Bonus</h2><div class="hint">Tasks are chores worth 0 stars, like a bedtime routine. When someone finishes <b>every</b> task due that day, they earn this many bonus stars. Set it to 0 to turn the bonus off.</div>'+
+    '<label class="fld">Bonus stars for finishing all of a day\u2019s tasks</label><input class="in" type="number" min="0" id="s_taskbonus" value="'+taskBonusStars()+'" style="max-width:120px">';
+  parentBox.appendChild(tbc);gateTag(tbc,"Parent");
+  setTimeout(function(){var i=document.getElementById("s_taskbonus");if(i)i.onchange=function(){state.settings.taskBonus=Math.max(0,Math.round(+i.value||0));i.value=state.settings.taskBonus;save();};},0);
   setTimeout(function(){
     $("#s_mins").onchange=function(){state.settings.saverMins=+$("#s_mins").value||5;save();resetIdle();};
     $("#s_secs").onchange=function(){state.settings.saverSecs=+$("#s_secs").value||8;save();};

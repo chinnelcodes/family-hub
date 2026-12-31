@@ -378,7 +378,10 @@ test("chores import from the Chores tab: pick a file, see a summary", async () =
   const chooser = page.waitForEvent("filechooser");
   await page.click("#ci_file");
   await (await chooser).setFiles(new URL("./fixtures/chores.json", import.meta.url).pathname);
-  await page.waitForFunction(() => /17 chores added/.test(document.querySelector("#modal").innerText));
+  await page.waitForFunction(() => /17 chores added/.test(document.querySelector("#ci_msg").innerText));
+  assert.equal(await page.locator("#ci_file").innerText(), "Done");
+  const accept = await page.evaluate(() => { let a = null; const orig = HTMLInputElement.prototype.click; HTMLInputElement.prototype.click = function () { a = this.accept; }; document.getElementById("ci_file").textContent = ""; choreImportModal(); return new Promise((r) => setTimeout(() => { document.getElementById("ci_file").click(); HTMLInputElement.prototype.click = orig; r(a); }, 50)); });
+  assert.match(accept, /\.txt/, "iPhones grey out .json files unless text files are allowed too (same as the recipe import)");
   assert.match(await page.locator("#view-chores").innerText(), /Math Drills/);
   await ctx.close();
 });
@@ -460,6 +463,49 @@ test("tasks (0 stars) show no star badge and earn nothing; chores show a roomy �
   assert.ok(dashRows.includes("⭐1"), "Home shows a star badge for chores");
   const emptyShown = await page.evaluate(() => [...document.querySelectorAll("#view-dash .cs")].filter((e) => !e.textContent && e.getBoundingClientRect().width > 0).length);
   assert.equal(emptyShown, 0, "tasks show no empty badge on Home");
+  await ctx.close();
+});
+
+test("task list bonus: finishing every task that day earns the bonus (only all of them), set in Settings", async () => {
+  const { page, ctx } = await hub("phone");
+  await kids(page);
+  await page.evaluate((t) => importChoresText(t), readFileSync(new URL("./fixtures/chores.json", import.meta.url), "utf8"));
+  const tick = (title) => page.evaluate((title) => { const c = state.chores.find((x) => x.personId === "p_ava" && x.title === title); toggleChore(c.id, todayStr()); }, title);
+  const bal = () => page.evaluate(() => starBalance("p_ava"));
+  await H.show(page, "chores");
+  assert.match(await page.locator("#view-chores .taskbonus").first().innerText(), /Finish all 3 tasks today for a bonus\s*⭐\s*1\s*0\/3/);
+  await tick("Tidy Room"); await tick("Practice Piano");
+  assert.equal(await bal(), 0, "2 of 3 tasks: no bonus yet");
+  await tick("Lights out 10:00 pm");
+  assert.equal(await bal(), 1, "all 3 tasks: 1 bonus star");
+  assert.match(await page.locator("#view-chores .taskbonus.got").first().innerText(), /All tasks done!/);
+  await tick("Load dishwasher & wash dishes");
+  assert.equal(await bal(), 2, "chores still earn their own star");
+  await tick("Practice Piano");
+  assert.equal(await bal(), 1, "unticking a task takes the bonus back");
+  // the bonus is changed in Settings (parent)
+  await H.show(page, "settings");
+  await page.fill("#s_taskbonus", "3");
+  await page.locator("#s_taskbonus").dispatchEvent("change");
+  assert.equal(await page.evaluate(() => state.settings.taskBonus), 3);
+  await tick("Practice Piano");
+  assert.equal(await bal(), 4, "the new bonus applies: 1 chore star + 3 bonus");
+  // Home shows it too
+  await H.show(page, "dash");
+  assert.match(await page.locator("#view-dash .taskbonus.got").first().innerText(), /All tasks done!\s*⭐\s*3/);
+  // 0 turns it off
+  await page.evaluate(() => { state.settings.taskBonus = 0; state.taskBonuses = {}; save(); render(); });
+  assert.equal(await page.locator("#view-dash .taskbonus").count(), 0);
+  await ctx.close();
+});
+
+test("task list bonus setting is only for parents", async () => {
+  const { page, ctx } = await hub("phone");
+  await page.evaluate(() => { setPin("2468"); lockParent(); });
+  await H.show(page, "settings");
+  assert.equal(await page.locator("#s_taskbonus").count(), 0, "hidden while parent settings are locked");
+  await page.evaluate(() => { unlockParent(); renderSettings(); });
+  assert.equal(await page.locator("#s_taskbonus").count(), 1);
   await ctx.close();
 });
 
