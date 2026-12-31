@@ -256,7 +256,13 @@
   /* recipes */
   .chipbtn{padding:6px 12px;border-radius:999px;background:var(--panel2);color:var(--dim);font-weight:600;font-size:.85rem}
   .chipbtn.active{background:var(--accent);color:#07122b}
-  .recipe-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .recipe-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+  .rcard{cursor:pointer;min-width:0}
+  .rcard .rmeta{font-size:.78rem;color:var(--dim);margin-top:6px}
+  .rcard .rnote{font-size:.8rem;color:var(--dim);margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  @media (max-width:500px){.recipe-cards{grid-template-columns:1fr}}
+  .rview ol{margin:6px 0 0;padding-left:22px}.rview ol li{margin:0 0 8px;line-height:1.45}
+  .rview ul{margin:6px 0 0;padding-left:20px}.rview ul li{margin:0 0 4px}
   .rcard{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px}
   .rtags{display:flex;flex-wrap:wrap;gap:5px}
   .rtag{font-size:.7rem;font-weight:700;background:var(--accent);color:#07122b;padding:2px 8px;border-radius:999px}
@@ -1663,7 +1669,9 @@ function renderMeals(){
   var rc=el("div","card");
   var rhead=el("div","flex-between");rhead.innerHTML='<h2 class="sec" style="margin:0">Recipes</h2>';
   var radd=el("button","btn primary sm","+ Recipe");radd.onclick=function(){recipeModal();};
-  rhead.appendChild(radd);rc.appendChild(rhead);
+  var rimp=el("button","btn sm","Import");rimp.title="Import recipes from a file";rimp.onclick=function(){recipeImportModal();};
+  var rhb=el("div","row");rhb.style.cssText="gap:8px;margin-left:auto";rhb.appendChild(rimp);rhb.appendChild(radd);
+  rhead.appendChild(rhb);rc.appendChild(rhead);
   var recs=state.recipes||[];
   if(!recs.length)rc.appendChild(el("div","mini","No recipes yet. Add some, then pick them below while planning."));
   else{
@@ -1680,10 +1688,14 @@ function renderMeals(){
     shown.forEach(function(r){
       var c=el("div","rcard");
       var tagsHtml=(r.tags||[]).map(function(t){return '<span class="rtag">'+esc(t)+'</span>';}).join("");
-      c.innerHTML='<div class="flex-between" style="margin-bottom:4px"><div style="font-weight:600">'+esc(r.name)+'</div><span class="x">✎</span></div>'+
+      var ni=recipeLines(r.ingredients).length,ns=recipeLines(r.steps).length;
+      var meta=[ni?ni+" ingredient"+(ni>1?"s":""):"",ns?ns+" step"+(ns>1?"s":""):""].filter(Boolean).join(" · ");
+      c.innerHTML='<div class="flex-between" style="margin-bottom:4px"><div style="font-weight:600">'+esc(r.name)+'</div><span class="x" title="Edit">✎</span></div>'+
         (tagsHtml?'<div class="rtags">'+tagsHtml+'</div>':'')+
-        (r.note?'<div class="mini" style="margin-top:6px">'+esc(r.note)+'</div>':'');
-      c.querySelector(".x").onclick=function(){recipeModal(r);};
+        (meta?'<div class="rmeta">'+meta+'</div>':'')+
+        (r.note?'<div class="rnote">'+esc(r.note)+'</div>':'');
+      c.onclick=function(){recipeView(r);};
+      c.querySelector(".x").onclick=function(e){e.stopPropagation();recipeModal(r);};
       cards.appendChild(c);
     });
     rc.appendChild(cards);
@@ -1797,6 +1809,7 @@ function recipesMarkdown(){
     out+="## "+r.name+"\n";
     if(r.tags&&r.tags.length)out+="Tags: "+r.tags.join(", ")+"\n";
     if(r.ingredients)out+="\nIngredients:\n"+r.ingredients.split("\n").map(function(l){return l.trim()?"- "+l.trim():"";}).filter(Boolean).join("\n")+"\n";
+    if(r.steps)out+="\nInstructions:\n"+recipeLines(r.steps).map(function(l,i){return (i+1)+". "+l;}).join("\n")+"\n";
     if(r.note)out+="\nNotes: "+r.note+"\n";
     out+="\n---\n\n";
   });
@@ -1827,22 +1840,83 @@ function timerPause(){timerState.running=false;if(timerState.iv)clearInterval(ti
 function timerReset(){timerPause();timerState.remaining=0;updateTimerDisplay();}
 function timerAdd(mins){timerState.remaining+=mins*60;updateTimerDisplay();}
 function timerDone(){timerPause();beep();infoModal("⏰ Kitchen timer done!");}
+/* recipe text helpers: one item per line; leading "1." / "-" / "•" removed */
+function recipeLines(t){return String(t||"").split(/\n+/).map(function(l){return l.replace(/^\s*(?:\d+[.)]|[-•*])\s*/,"").trim();}).filter(Boolean);}
+function recipeView(r){
+  var ing=recipeLines(r.ingredients),st=recipeLines(r.steps);
+  var html='<div class="rview">'+
+    ((r.tags||[]).length?'<div class="rtags" style="margin-bottom:6px">'+r.tags.map(function(t){return '<span class="rtag">'+esc(t)+'</span>';}).join("")+'</div>':'')+
+    (ing.length?'<label class="fld">Ingredients</label><ul>'+ing.map(function(l){return '<li>'+esc(l)+'</li>';}).join("")+'</ul>':'')+
+    (st.length?'<label class="fld">Instructions</label><ol>'+st.map(function(l){return '<li>'+esc(l)+'</li>';}).join("")+'</ol>':'')+
+    (r.note?'<label class="fld">Notes</label><div style="white-space:pre-wrap">'+esc(r.note)+'</div>':'')+
+    (!ing.length&&!st.length&&!r.note?'<div class="hint">Nothing here yet. Tap Edit to add ingredients and instructions.</div>':'')+
+    '</div>';
+  openModal(r.name||"Recipe",html,null,null);
+  var act=document.querySelector("#modal .actions");
+  var ed=el("button","btn primary","Edit");ed.onclick=function(){closeModal();recipeModal(r);};act.appendChild(ed);
+}
 function recipeModal(r){
   r=r||{};var isEdit=!!r.id;
   openModal((isEdit?"Edit":"New")+" Recipe",
     '<label class="fld">Name</label><input class="in" id="rp_name" value="'+esc(r.name||"")+'" placeholder="e.g. Taco Tuesday">'+
     '<label class="fld">Tags (comma-separated)</label><input class="in" id="rp_tags" value="'+esc((r.tags||[]).join(", "))+'" placeholder="e.g. quick, vegetarian, kids">'+
-    '<label class="fld">Ingredients (one per line — used for the grocery list)</label><textarea class="in" id="rp_ing" style="min-height:90px" placeholder="2 cloves garlic\n1 lb ground beef\ntaco shells">'+esc(r.ingredients||"")+'</textarea>'+
-    '<label class="fld">Notes & modifications</label><textarea class="in" id="rp_note" style="min-height:90px" placeholder="e.g. used 2 cloves garlic instead of 1; baked 5 min longer">'+esc(r.note||"")+'</textarea>'+
+    '<label class="fld">Ingredients (one per line — used for the grocery list)</label><textarea class="in" id="rp_ing" style="min-height:110px" placeholder="2 cloves garlic\n1 lb ground beef\ntaco shells">'+esc(r.ingredients||"")+'</textarea>'+
+    '<label class="fld">Instructions (one step per line)</label><textarea class="in" id="rp_steps" style="min-height:140px" placeholder="Brown the beef with the garlic.\nAdd the seasoning and simmer 5 minutes.\nFill the shells and serve.">'+esc(r.steps||"")+'</textarea>'+
+    (!r.steps&&/(^|\s)1[.)]\s/.test(r.note||"")?'<button type="button" class="btn sm" id="rp_move" style="margin-top:10px">Move numbered steps from Notes into Instructions</button>':'')+
+    '<label class="fld">Notes & modifications</label><textarea class="in" id="rp_note" style="min-height:80px" placeholder="e.g. used 2 cloves garlic instead of 1; baked 5 min longer">'+esc(r.note||"")+'</textarea>'+
     '<div class="hint" style="margin-top:6px">Saved with your hub and synced to your Google Drive, so your notes won\u2019t be lost.</div>',
     function(){
       var tags=$("#rp_tags").value.split(",").map(function(s){return s.trim();}).filter(Boolean);
-      var o={id:r.id||uid(),name:$("#rp_name").value.trim()||"Recipe",tags:tags,ingredients:$("#rp_ing").value.trim(),note:$("#rp_note").value.trim()};
+      var o=Object.assign({},r,{id:r.id||uid(),name:$("#rp_name").value.trim()||"Recipe",tags:tags,ingredients:$("#rp_ing").value.trim(),steps:$("#rp_steps").value.trim(),note:$("#rp_note").value.trim()});
       if(isEdit)state.recipes=state.recipes.map(function(x){return x.id===r.id?o:x;});else{state.recipes=state.recipes||[];state.recipes.push(o);}
       save();scheduleRecipeExport();closeModal();renderMeals();
     },
-    isEdit?function(){state.recipes=state.recipes.filter(function(x){return x.id!==r.id;});save();scheduleRecipeExport();closeModal();renderMeals();}:null
+    isEdit?function(){confirmModal("Delete the recipe \u201c"+(r.name||"Recipe")+"\u201d?",function(){state.recipes=state.recipes.filter(function(x){return x.id!==r.id;});save();scheduleRecipeExport();renderMeals();});}:null
   );
+  setTimeout(function(){var mv=document.getElementById("rp_move");if(!mv)return;mv.onclick=function(){
+    var n=$("#rp_note").value,i=n.search(/(^|\s)1[.)]\s/);if(i<0)return;
+    var before=n.slice(0,i).replace(/\s*(method|instructions|directions|steps)\s*:?\s*$/i,"").trim();
+    var steps=n.slice(i).trim().split(/\s*(?:^|\s)\d+[.)]\s+/).map(function(x){return x.trim();}).filter(Boolean);
+    $("#rp_steps").value=steps.join("\n");$("#rp_note").value=before;mv.remove();
+  };},0);
+}
+/* Import recipes: a .json file (a list, or {recipes:[...]}) with name, tags, ingredients, steps, note.
+   Ingredients and steps can be text (one per line) or lists. Recipes whose name already exists are skipped. */
+function recipeImportModal(){
+  openModal("Import recipes",
+    '<div class="hint">Choose a recipe file (.json), for example one Claude made from your recipe screenshots, or paste its contents below. Recipes with a name you already have are skipped.</div>'+
+    '<div class="row" style="margin:12px 0"><button class="btn primary" id="ri_file">Choose file\u2026</button></div>'+
+    '<label class="fld">\u2026or paste</label><textarea class="in" id="ri_text" style="min-height:120px" placeholder="[ { &quot;name&quot;: &quot;\u2026&quot;, &quot;ingredients&quot;: [\u2026], &quot;steps&quot;: [\u2026] } ]"></textarea>'+
+    '<div id="ri_msg" class="hint" style="margin-top:8px"></div>',
+    function(){var t=$("#ri_text").value.trim();if(!t){closeModal();return;}importRecipesText(t);},null);
+  setTimeout(function(){
+    var b=document.querySelectorAll("#modal .actions .btn.primary");if(b.length)b[b.length-1].textContent="Import";
+    $("#ri_file").onclick=function(){
+      var inp=document.createElement("input");inp.type="file";inp.accept="application/json,.json,.txt";
+      inp.onchange=function(){var f=inp.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){importRecipesText(String(rd.result||""));};rd.readAsText(f);};
+      inp.click();
+    };
+  },0);
+}
+function importRecipesText(t){
+  var msg=document.getElementById("ri_msg"),data;
+  try{data=JSON.parse(t);}catch(e){if(msg)msg.textContent="That doesn\u2019t look like a recipe file. It should be the .json file exactly as Claude sent it.";return;}
+  var list=Array.isArray(data)?data:(data&&Array.isArray(data.recipes)?data.recipes:(data&&data.name?[data]:[]));
+  function txt(v){return Array.isArray(v)?v.map(function(x){return String(x).trim();}).filter(Boolean).join("\n"):String(v||"").trim();}
+  state.recipes=state.recipes||[];
+  var have={};state.recipes.forEach(function(r){have[(r.name||"").trim().toLowerCase()]=1;});
+  var added=0,skipped=0;
+  list.forEach(function(x){
+    if(!x||!x.name)return;var k=String(x.name).trim().toLowerCase();
+    if(have[k]){skipped++;return;}have[k]=1;
+    var tags=Array.isArray(x.tags)?x.tags:String(x.tags||"").split(",");
+    state.recipes.push({id:uid(),name:String(x.name).trim(),tags:tags.map(function(s){return String(s).trim();}).filter(Boolean),
+      ingredients:txt(x.ingredients),steps:txt(x.steps||x.instructions||x.method),note:txt(x.note||x.notes)});
+    added++;
+  });
+  if(!added&&!skipped){if(msg)msg.textContent="No recipes found in that file.";return;}
+  save();scheduleRecipeExport();closeModal();renderMeals();
+  infoModal("Imported "+added+" recipe"+(added===1?"":"s")+(skipped?" ("+skipped+" skipped because you already have a recipe with that name)":"")+".");
 }
 var photoMode="grid",photoIdx=0,photoSound=false,photoList=[];
 function renderPhotos(){
