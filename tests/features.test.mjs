@@ -368,6 +368,62 @@ test("phone: swiping the recipe tag row scrolls the tags instead of changing tab
   await ctx.close();
 });
 
+test("phone: the recipe tag row is easy to catch with a thumb and goes sideways even on a diagonal swipe", async () => {
+  const { page, ctx } = await hub("phone");
+  await H.show(page, "recipes");
+  const r = await page.evaluate(() => { const row = document.querySelector(".rtagrow"); return { touch: getComputedStyle(row).touchAction, row: row.getBoundingClientRect().height, chip: row.querySelector(".chipbtn").getBoundingClientRect().height }; });
+  assert.equal(r.touch, "pan-x");
+  assert.ok(r.chip >= 38, "tag buttons should be at least 38px tall (got " + r.chip + ")");
+  assert.ok(r.row >= 48, "the row's touch area should be at least 48px tall (got " + r.row + ")");
+  await ctx.close();
+});
+
+test("phone: the tag row keeps its place when the page redraws, and a redraw waits while you're scrolling", async () => {
+  const { page, ctx } = await hub("phone", { touch: true });
+  await H.show(page, "recipes");
+  await page.waitForTimeout(600);
+  // a thumb is dragging the tag row when a background redraw (sync, calendar refresh) comes in
+  const sameRow = await page.evaluate(() => {
+    const row = document.querySelector(".rtagrow"), t = row.querySelector(".chipbtn");
+    const touch = (x) => new Touch({ identifier: 1, target: t, clientX: x, clientY: 10 });
+    t.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [touch(200)], changedTouches: [touch(200)] }));
+    t.dispatchEvent(new TouchEvent("touchmove", { bubbles: true, touches: [touch(50)], changedTouches: [touch(50)] }));
+    row.scrollLeft = 150;
+    window.__oldRow = row;
+    render();
+    const same = document.querySelector(".rtagrow") === row;
+    t.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [], changedTouches: [touch(50)] }));
+    return same;
+  });
+  assert.ok(sameRow, "the redraw should wait instead of rebuilding the row under the thumb");
+  await page.waitForTimeout(900);
+  const after = await page.evaluate(() => [document.querySelector(".rtagrow").scrollLeft, document.querySelector(".rtagrow") !== window.__oldRow]);
+  assert.ok(after[1], "the waiting redraw should happen once scrolling stops");
+  assert.ok(Math.abs(after[0] - 150) <= 1, "after the redraw the row should still be scrolled to where it was (got " + after[0] + ")");
+  // picking a tag that's off to the side brings it into view
+  await page.evaluate(() => { const row = document.querySelector(".rtagrow"); row.scrollLeft = 0; [...row.querySelectorAll(".chipbtn")].pop().click(); });
+  await page.waitForTimeout(50);
+  const vis = await page.evaluate(() => { const row = document.querySelector(".rtagrow"), a = row.querySelector(".chipbtn.active"), rr = row.getBoundingClientRect(), ar = a.getBoundingClientRect(); return ar.left >= rr.left - 1 && ar.right <= rr.right + 1; });
+  assert.ok(vis, "the chosen tag should be in view");
+  await ctx.close();
+});
+
+test("tapping around the app redraws straight away (only dragging delays a redraw)", async () => {
+  const { page, ctx } = await hub("phone", { touch: true });
+  await H.show(page, "lists");
+  const immediate = await page.evaluate(() => {
+    const t = document.querySelector("#view-lists"), touch = new Touch({ identifier: 1, target: t, clientX: 100, clientY: 100 });
+    t.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [touch], changedTouches: [touch] }));
+    t.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [], changedTouches: [touch] }));
+    document.querySelector("main").scrollTop = 50;   // the app scrolling itself doesn't count
+    const marker = document.createElement("i"); marker.id = "__m"; t.appendChild(marker);
+    render();
+    return !document.getElementById("__m");
+  });
+  assert.ok(immediate, "render() after a tap should redraw at once");
+  await ctx.close();
+});
+
 test("tablet: swiping doesn't change tabs", async () => {
   const { page, ctx } = await hub("tabletLandscape", { touch: true });
   await H.show(page, "lists");

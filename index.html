@@ -266,9 +266,10 @@
   .rcard .rnote{font-size:.8rem;color:var(--dim);margin-top:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   @media (max-width:500px){.recipe-cards{grid-template-columns:1fr}
     /* phone: tags sit on one row that swipes sideways */
-    .rtagrow{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin-left:-16px;margin-right:-16px;padding:2px 16px}
+    /* touch-action: a slightly diagonal thumb swipe still scrolls the tags instead of the page; the taller row is easier to catch */
+    .rtagrow{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;touch-action:pan-x;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin:-6px -16px 4px!important;padding:6px 16px}
     .rtagrow::-webkit-scrollbar{display:none}
-    .rtagrow .chipbtn{flex:0 0 auto;white-space:nowrap}}
+    .rtagrow .chipbtn{flex:0 0 auto;white-space:nowrap;min-height:38px;padding:8px 14px}}
   .rview ol{margin:6px 0 0;padding-left:22px}.rview ol li{margin:0 0 8px;line-height:1.45}
   .rview ul{margin:6px 0 0;padding-left:20px}.rview ul li{margin:0 0 4px}
   .rview.cook ol li,.rview.cook ul li{cursor:pointer;font-size:1.05rem}
@@ -775,7 +776,22 @@ function choreLabel(c){var f=choreFreq(c);if(f==="daily")return "Every day";if(f
 
 /* ---------- rendering ---------- */
 var current="dash";
+/* Background redraws (sync, calendar refresh) wait while you're scrolling, so they don't
+   rebuild the screen under your thumb and stop the scroll. Taps redraw straight away. */
+var touchDown=false,touchMoved=false,gestureEnd=0,lastScrollAt=0,renderWait=null;
+document.addEventListener("touchstart",function(){touchDown=true;touchMoved=false;},{passive:true,capture:true});
+document.addEventListener("touchmove",function(){touchMoved=true;},{passive:true,capture:true});
+document.addEventListener("touchend",function(){touchDown=false;if(touchMoved)gestureEnd=performance.now();},{passive:true,capture:true});
+document.addEventListener("touchcancel",function(){touchDown=false;if(touchMoved)gestureEnd=performance.now();},{passive:true,capture:true});
+document.addEventListener("scroll",function(){lastScrollAt=performance.now();},{passive:true,capture:true});
+/* a finger is dragging, or a flick is still gliding (only the user's own scrolling counts, not the app's) */
+function userScrolling(){
+  if(touchDown&&touchMoved)return true;
+  var n=performance.now();
+  return gestureEnd>0&&n-gestureEnd<2500&&lastScrollAt>gestureEnd&&n-lastScrollAt<300;
+}
 function render(){
+  if(userScrolling()){if(!renderWait)renderWait=setTimeout(function(){renderWait=null;render();},300);return;}
   var _ph=window.matchMedia&&window.matchMedia("(max-width:500px)").matches;   // phones: "Thu, Dec 31"
   $("#today").textContent=new Date().toLocaleDateString(undefined,_ph?{weekday:"short",month:"short",day:"numeric"}:{weekday:"long",month:"long",day:"numeric"});
   var fn={dash:renderDash,cal:renderCal,chores:renderChores,rewards:renderRewards,lists:renderLists,meals:renderMeals,recipes:renderRecipes,photos:renderPhotos,board:renderBoard,settings:renderSettings}[current];
@@ -1692,7 +1708,7 @@ function renderLists(){
 /* ----- Recipes (own tab) ----- */
 function renderRecipes(){
   var v=$("#view-recipes");v.innerHTML="";
-  var rc=el("div","card");
+  var rc=el("div","card");v.appendChild(rc);   // on the page straight away, so the tag row can keep its scroll position
   var rhead=el("div","flex-between");rhead.innerHTML='<h2 class="sec" style="margin:0">Recipes</h2>';
   var radd=el("button","btn primary sm","+ Recipe");radd.onclick=function(){recipeModal();};
   var rimp=el("button","btn sm","Import");rimp.title="Import recipes from a file";rimp.onclick=function(){recipeImportModal();};
@@ -1705,10 +1721,14 @@ function renderRecipes(){
     var tagList=Object.keys(tagsMap).sort();
     if(tagList.length){
       var fr=el("div","row rtagrow");fr.style.marginBottom="10px";
-      var allb=el("button","chipbtn"+(recipeFilter==="all"?" active":""),"All");allb.onclick=function(){recipeFilter="all";renderRecipes();};fr.appendChild(allb);
-      tagList.forEach(function(t){var b=el("button","chipbtn"+(recipeFilter===t?" active":""),t);b.onclick=function(){recipeFilter=t;renderRecipes();};fr.appendChild(b);});
+      var allb=el("button","chipbtn"+(recipeFilter==="all"?" active":""),"All");allb.onclick=function(){recipeFilter="all";recipeTagJump=true;renderRecipes();};fr.appendChild(allb);
+      tagList.forEach(function(t){var b=el("button","chipbtn"+(recipeFilter===t?" active":""),t);b.onclick=function(){recipeFilter=t;recipeTagJump=true;renderRecipes();};fr.appendChild(b);});
       rc.appendChild(fr);
-      setTimeout(function(){var a=fr.querySelector(".chipbtn.active");if(a&&fr.scrollWidth>fr.clientWidth)fr.scrollLeft=Math.max(0,a.offsetLeft-fr.offsetLeft-40);},0);   // keep the chosen tag in view
+      // keep the row where it was when the page redraws; after picking a tag, make sure it's in view
+      var jump=recipeTagJump;recipeTagJump=false;
+      fr.addEventListener("scroll",function(){recipeTagScroll=fr.scrollLeft;},{passive:true});
+      fr.scrollLeft=recipeTagScroll;
+      if(jump){var a=fr.querySelector(".chipbtn.active");if(a&&(a.offsetLeft-fr.offsetLeft<fr.scrollLeft||a.offsetLeft-fr.offsetLeft+a.offsetWidth>fr.scrollLeft+fr.clientWidth))fr.scrollLeft=recipeTagScroll=Math.max(0,a.offsetLeft-fr.offsetLeft-40);}
     }
     // search: every word must appear in the name, a tag, an ingredient or the notes
     var sbox=el("input","in");sbox.type="search";sbox.placeholder="Search recipes or ingredients";sbox.value=recipeSearch;
@@ -1747,7 +1767,6 @@ function renderRecipes(){
     drawCards();
     rc.appendChild(cards);
   }
-  v.appendChild(rc);
 }
 /* ----- Meals ----- */
 var mealWeek=new Date(),mealJump=false;
@@ -1837,7 +1856,7 @@ function renderMeals(){
   }
   if(mealJump){mealJump=false;setTimeout(function(){var t=document.getElementById("meal_today");if(t&&t.scrollIntoView)t.scrollIntoView({block:"start"});},0);}
 }
-var recipeFilter="all",recipeSearch="";
+var recipeFilter="all",recipeSearch="",recipeTagScroll=0,recipeTagJump=false;
 function recipeByName(n){n=String(n||"").trim().toLowerCase();if(!n)return null;return (state.recipes||[]).filter(function(r){return (r.name||"").trim().toLowerCase()===n;})[0]||null;}
 /* meal planner: pick a recipe for one slot (or clear it); typing a meal by hand still works */
 function mealPickModal(label,current,onPick){
