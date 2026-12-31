@@ -745,6 +745,40 @@ test("a brand-new device offers to join an existing family", async () => {
   await ctx.close();
 });
 
+test("joining: a typed script address is tidied, and failures say what to fix", async () => {
+  const { page, ctx } = await hub("phone");
+  const clean = await page.evaluate(() => [
+    cleanScriptUrl("  script.google.com/macros/s/AKfycbx_abc-123/exec  "),
+    cleanScriptUrl("http://script.google.com/macros/s/AKfycb X12/exec?foo=1"),
+    cleanScriptUrl("https://script.google.com/macros/s/AKfycbz/exec/"),
+  ]);
+  assert.deepEqual(clean, [
+    "https://script.google.com/macros/s/AKfycbx_abc-123/exec",
+    "https://script.google.com/macros/s/AKfycbX12/exec",
+    "https://script.google.com/macros/s/AKfycbz/exec",
+  ]);
+  const long = "AKfycb" + "x".repeat(66);
+  // the address can't be reached (wrong letter): plain-words advice, not the old "Bin ID/key" message
+  await page.route("**/macros/s/" + long + "/exec**", (r) => r.abort());
+  await H.show(page, "settings");
+  await page.fill("#ft_url", " script.google.com/macros/s/" + long + "/exec ");
+  await page.fill("#ft_pass", "family pw");
+  await page.click("#ft_go");
+  await page.waitForFunction(() => !/Connecting/.test(document.querySelector("#ft_go ~ #sync_result").textContent));
+  const msg = await page.locator("#ft_go ~ #sync_result").innerText();
+  assert.match(msg, /one wrong letter/);
+  assert.doesNotMatch(msg, /Bin ID/);
+  assert.equal(await page.inputValue("#ft_url"), "https://script.google.com/macros/s/" + long + "/exec", "the field shows the tidied address");
+  // other mistakes get their own advice
+  const why = await page.evaluate(() => [
+    (state.settings.sync.gasUrl = "https://script.google.com/macros/s/AKfycbshort/exec", syncProblem({ netFail: true })),
+    (state.settings.sync.gasUrl = "https://script.google.com/macros/s/" + "A".repeat(70) + "/dev", syncProblem({ netFail: true })),
+  ]);
+  assert.match(why[0], /too short/);
+  assert.match(why[1], /test address/);
+  await ctx.close();
+});
+
 test("a new device never overwrites the family's data before it has joined", async () => {
   const sc = H.fakeScript();
   const { page, ctx } = await hub("phone", { script: sc });

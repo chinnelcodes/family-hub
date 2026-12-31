@@ -381,6 +381,24 @@ function markSynced(){lastSyncAt=Date.now();try{localStorage.setItem("familyHub.
 function relTime(ts){if(!ts)return "never";var s=Math.floor((Date.now()-ts)/1000);if(s<10)return "just now";if(s<60)return s+" sec ago";var m=Math.floor(s/60);if(m<60)return m+" min ago";var h=Math.floor(m/60);if(h<24)return h+" hr ago";return Math.floor(h/24)+" day(s) ago";}
 function syncStatusText(){if(!syncOn())return "Not connected";if(!lastSyncAt)return "Connected — not synced yet";return "Last synced "+relTime(lastSyncAt);}
 function updateSyncStatus(){var e=document.getElementById("sync_status");if(e)e.textContent=syncStatusText();}
+/* tidy a pasted or typed script address: spaces, missing https://, anything after /exec */
+function cleanScriptUrl(u){
+  u=String(u||"").replace(/\s+/g,"");if(!u)return "";
+  if(/^\/\//.test(u))u="https:"+u;else if(!/^https?:\/\//i.test(u))u="https://"+u;
+  u=u.replace(/^http:\/\//i,"https://").replace(/^https:\/\/script\.google\.com/i,"https://script.google.com");
+  var m=u.match(/^(https:\/\/script\.google\.com\/(?:a\/[^/]+\/)?macros\/s\/[^/?#]+\/exec)/);return m?m[1]:u;
+}
+/* explain why the script couldn't be reached, in plain words */
+function syncProblem(err){
+  var u=(state.settings.sync||{}).gasUrl||"",m=u.match(/\/macros\/s\/([^/]+)\/(exec|dev)$/),why;
+  if(navigator.onLine===false)why="This device is offline. Connect to Wi-Fi and try again.";
+  else if(!m)why="That doesn\u2019t look like a script address. It should start with https://script.google.com/macros/s/ and end in /exec.";
+  else if(m[2]==="dev")why="That\u2019s the script\u2019s test address (ending in /dev), which only works for its owner. Use the Web app address that ends in /exec.";
+  else if(m[1].length<50)why="The long code in the address looks too short ("+m[1].length+" characters; it\u2019s usually about 70). A few letters may be missing.";
+  else if(err&&err.netFail)why="Couldn\u2019t reach your Google Script at that address. The usual cause is one wrong letter in the long code (watch for l / I / 1 and O / 0), so copy and paste it instead of typing if you can. If it\u2019s exactly right, check this device\u2019s date and time are correct.";
+  else why="Something went wrong on this device while syncing"+(err&&err.message?" ("+esc(err.message)+")":"")+".";
+  return '<span style="color:var(--bad)">'+why+'</span>';
+}
 function syncOn(){
   var s=state.settings.sync;
   if(!(s&&s.passphrase&&window.crypto&&crypto.subtle))return false;
@@ -436,7 +454,7 @@ function cloudPull(initial,report){
   var out=report?document.getElementById("sync_result"):null;
   var s=state.settings.sync;
   if(!syncOn()){if(out)out.textContent="Fill in the sync details and a family passphrase (and make sure you're on https).";return Promise.resolve();}
-  var fetchRec=fetch(s.gasUrl).then(function(r){return r.text();}).then(function(t){if(!t||!t.trim())return null;try{return JSON.parse(t);}catch(e){return null;}});
+  var fetchRec=fetch(s.gasUrl).catch(function(e){var x=new Error(e&&e.message||"network");x.netFail=true;throw x;}).then(function(r){return r.text();}).then(function(t){if(!t||!t.trim())return null;try{return JSON.parse(t);}catch(e){return null;}});
   return fetchRec
     .then(function(rec){
       if(!rec||!rec.enc){ if(initial){markJoined();cloudPush();if(!wasJoined)afterJoin();} markSynced(); if(out)out.innerHTML='<span style="color:var(--good)">Connected. This device\u2019s data is now the encrypted shared copy.</span>'; return; }
@@ -451,7 +469,7 @@ function cloudPull(initial,report){
         else if(JSON.stringify(state.settings.weather||{})!==oldWx)updateWeather();
         if(out)out.innerHTML='<span style="color:var(--good)">Synced \u2713</span>';
       }).catch(function(){if(out)out.innerHTML='<span style="color:var(--bad)">Passphrase doesn\u2019t match the other devices \u2014 use the exact same one everywhere.</span>';});
-    }).catch(function(){if(out)out.innerHTML='<span style="color:var(--bad)">Could not reach sync. Check the Bin ID/key and that the app is online over https.</span>';});
+    }).catch(function(e){if(out)out.innerHTML=syncProblem(e);});
 }
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
 function nextDateStr(monthIdx,day){
@@ -2487,7 +2505,7 @@ function renderSettings(){
     setupCard.appendChild(spb);
     v.appendChild(setupCard);
     setTimeout(function(){var go=document.getElementById("ft_go");if(!go)return;go.onclick=function(){
-      var u=$("#ft_url").value.trim(),pw=$("#ft_pass").value,out=document.getElementById("sync_result");
+      var u=cleanScriptUrl($("#ft_url").value),pw=$("#ft_pass").value,out=document.getElementById("sync_result");$("#ft_url").value=u;
       if(!/^https:\/\/script\.google\.com\/.+\/exec/.test(u)){out.textContent="Paste the Web app URL from your script \u2014 it starts with https://script.google.com and ends in /exec.";return;}
       if(!pw){out.textContent="Enter your family passphrase.";return;}
       state.settings.sync.gasUrl=u;state.settings.sync.passphrase=pw;persistLocalOnly();
@@ -2712,7 +2730,7 @@ function renderSettings(){
   syc.appendChild(el("div","hint","Start here: this connects every family device, and the calendar and photos use it too. Everything is encrypted on the device with your family passphrase before it leaves."));
   syc.appendChild(el("label","fld","Script URL (from your deployed Google script)"));
   var gu=el("input","in");gu.value=state.settings.sync.gasUrl;gu.placeholder="https://script.google.com/macros/s/…/exec";syc.appendChild(gu);
-  gu.onchange=function(){state.settings.sync.gasUrl=gu.value.trim();persistLocalOnly();};
+  gu.onchange=function(){gu.value=cleanScriptUrl(gu.value);state.settings.sync.gasUrl=gu.value;persistLocalOnly();};
   syc.appendChild(el("label","fld","Family passphrase (identical on every device)"));
   var sp=el("input","in");sp.type="password";sp.value=state.settings.sync.passphrase;sp.placeholder="Only your family knows it";syc.appendChild(sp);
   sp.onchange=function(){state.settings.sync.passphrase=sp.value;persistLocalOnly();};
