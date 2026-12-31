@@ -42,7 +42,7 @@
   /* Home Screen app: keep the small hub name clear of the band iOS blurs at the top of the screen */
   @media (display-mode: standalone){header{padding-top:calc(30px + env(safe-area-inset-top))}}
   /* phones: shorter header (weather shows icon + temperature only; the date fits on one line) */
-  @media (max-width:500px){header{gap:10px;padding-bottom:10px}header .wx .wxl{display:none}header .wx{padding:0 12px}header .date{font-size:.92rem;white-space:nowrap}html body main{padding-top:10px}}
+  @media (max-width:500px){header{gap:10px;padding-bottom:10px}header .wx .wxl{display:none}header .wx{padding-left:10px;padding-right:10px;column-gap:6px}header .iconbtn{width:40px;height:40px;flex:0 0 auto}header .date{font-size:.9rem;white-space:nowrap}header .clock{font-size:1.4rem;white-space:nowrap}html body main{padding-top:10px}}
   header .hubtitle{font-size:.8rem;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--accent);color:color-mix(in srgb,var(--accent) 78%,var(--text));-webkit-font-smoothing:antialiased}
   header .hubtitle:empty{display:none}
   header .clock{font-size:1.5rem;font-weight:500;letter-spacing:.3px}
@@ -52,7 +52,13 @@
   header .wx svg{width:20px;height:20px;color:var(--accent)}
   header .wx:active{background:var(--line)}
   header .wx .wxhl{color:var(--dim);font-size:.82rem;font-weight:500}
-  @media (max-width:700px){header .wx .wxhl{display:none}}
+  /* narrower screens: high/low sits under the temperature */
+  @media (max-width:700px){
+    header .wx{display:grid;grid-template-columns:auto auto;column-gap:8px;align-items:center;height:auto;min-height:44px;padding-top:5px;padding-bottom:5px;line-height:1.15}
+    header .wx svg{grid-row:span 2}
+    header .wx .wxhl{font-size:.72rem;white-space:nowrap}
+    header .wx span{text-align:left;white-space:nowrap}
+  }
   .iconbtn{width:44px;height:44px;border-radius:12px;background:var(--panel2);display:flex;align-items:center;justify-content:center;color:var(--text)}
   .iconbtn svg{width:22px;height:22px}
   .iconbtn:active{background:var(--line)}
@@ -750,7 +756,8 @@ function choreLabel(c){var f=choreFreq(c);if(f==="daily")return "Every day";if(f
 /* ---------- rendering ---------- */
 var current="dash";
 function render(){
-  $("#today").textContent=new Date().toLocaleDateString(undefined,{weekday:"long",month:"long",day:"numeric"});
+  var _ph=window.matchMedia&&window.matchMedia("(max-width:500px)").matches;   // phones: "Thu, Dec 31"
+  $("#today").textContent=new Date().toLocaleDateString(undefined,_ph?{weekday:"short",month:"short",day:"numeric"}:{weekday:"long",month:"long",day:"numeric"});
   var fn={dash:renderDash,cal:renderCal,chores:renderChores,rewards:renderRewards,lists:renderLists,meals:renderMeals,photos:renderPhotos,board:renderBoard,settings:renderSettings}[current];
   if(fn)fn();
 }
