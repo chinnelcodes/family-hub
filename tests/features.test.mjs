@@ -206,6 +206,7 @@ test("countdowns: a short preset list, any emoji from the keyboard, and the last
   const save = () => page.locator("#modal .actions .btn.primary").last().click();
   const buttons = () => page.evaluate(() => [...document.querySelectorAll("#cd_emo .emob")].map((b) => b.dataset.e));
   await page.evaluate(() => { state.countdowns = []; state.settings.cdRecentEmoji = []; countdownModal(); });
+  await page.waitForFunction(() => document.getElementById("cd_emo_any").oninput);   // wired just after the window opens
   const presets = await buttons();
   assert.ok(presets.length <= 8, "at most 8 presets (" + presets.length + ")");
   // a keyboard emoji
@@ -223,12 +224,14 @@ test("countdowns: a short preset list, any emoji from the keyboard, and the last
   // two more new ones: only the last 2 are kept, newest first; multi-part emoji stay whole
   for (const e of ["🦕", "👨‍👩‍👧‍👦🎈"]) {
     await page.evaluate(() => countdownModal());
+    await page.waitForFunction(() => document.getElementById("cd_emo_any").oninput);
     await page.fill("#cd_emo_any", e);
     await page.locator("#cd_emo_any").dispatchEvent("input");
     await save();
   }
   assert.equal(await page.evaluate(() => state.countdowns[2].emoji), "👨‍👩‍👧‍👦", "keeps just the first emoji, whole");
   await page.evaluate(() => countdownModal());
+  await page.waitForFunction(() => document.getElementById("cd_emo_any").oninput);
   assert.deepEqual(await buttons(), presets.concat(["👨‍👩‍👧‍👦", "🦕"]));
   // a preset doesn't push anything out
   await page.locator("#cd_emo .emob").first().click();
