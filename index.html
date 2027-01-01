@@ -229,6 +229,11 @@
   .taskbonus.got{background:color-mix(in srgb,var(--good) 18%,var(--panel2));color:var(--text);font-weight:600}
   .kidcard .empty-mini{color:var(--dim);font-size:.85rem;padding:8px 0}
 
+  .daychips{display:flex;gap:6px;flex-wrap:wrap}
+  .dchip{min-width:52px;height:40px;padding:0 10px;border-radius:999px;border:1.5px solid var(--line);background:var(--panel2);color:var(--text);font-weight:600;cursor:pointer}
+  .dchip.on{background:var(--accent);border-color:var(--accent);color:#07122b}
+  .dchip .ds{display:none}
+  @media (max-width:500px){.daychips{gap:4px;flex-wrap:nowrap;justify-content:space-between}.dchip{min-width:0;width:40px;height:40px;padding:0;flex:0 0 auto}.dchip .dl{display:none}.dchip .ds{display:inline}}
   .phb{display:inline-flex;align-items:center;gap:6px}.phb svg{width:18px;height:18px;flex:0 0 auto}
   @media (max-width:500px) and (orientation:portrait){.phb .phl{display:none}.phb{padding-left:11px;padding-right:11px}
     .btn.phb{width:42px;height:42px;padding:0;justify-content:center;flex:0 0 auto}.btn.pmb{font-size:1.15rem}}   /* square, the same height as the Grid/Theater switch */
@@ -850,8 +855,15 @@ function doneCount(c,ds){var v=(c.done||{})[ds];return v===true?1:Math.max(0,+v|
 function choreFull(c,ds){return choreTimes(c)>1?doneCount(c,ds)>=choreTimes(c):!!choreDoneKey(c,ds);}
 function chkMark(c,ds){var t=choreTimes(c);if(t<2)return choreDoneKey(c,ds)?"\u2713":"";var n=doneCount(c,ds);return n>=t?"\u2713\u2713":n?'<span class="chkn">'+n+'/'+t+'</span>':"";}
 /* a one-time chore shows from its date until it's done, then stays ticked for the rest of that day */
-function choreDue(c,ds){if(choreFreq(c)==="once"){var dd=onceDoneDay(c,c.personId==="open");return ds>=(c.date||ds)&&(!dd||dd===ds);}if(choreFreq(c)!=="days")return true;return c.days.indexOf(parseDate(ds).getDay())>=0;}
-function choreLabel(c){var f=choreFreq(c);if(f==="once"){var d=parseDate(c.date||todayStr()),ts=todayStr();return "One time \u00b7 "+(c.date===ts?"today":c.date<ts?"since "+DOW[d.getDay()]+" "+MON[d.getMonth()].slice(0,3)+" "+d.getDate():DOW[d.getDay()]+" "+MON[d.getMonth()].slice(0,3)+" "+d.getDate());}var t=choreTimes(c)>1?" \u00b7 up to "+choreTimes(c)+"\u00d7 a day":"";if(f==="daily")return "Every day"+t;if(f==="weekly")return weekTimes(c)>1?weekTimes(c)+"\u00d7 a week, any days":"Once a week";return c.days.map(function(d){return DOW[d];}).join(" ")+t;}
+function dayDiff(a,b){return Math.round((parseDate(b)-parseDate(a))/864e5);}
+function sundayOf(ds){var d=parseDate(ds);d.setDate(d.getDate()-d.getDay());return fmtDate(d);}
+/* custom repeats: every N days, or every N weeks on chosen days, counted from a start date */
+function customDue(c,ds){var st=c.start||ds,n=Math.max(1,Math.round(+c.every||1));
+  if(c.unit==="week"){var w=dayDiff(sundayOf(st),sundayOf(ds))/7;return ds>=st&&w%n===0&&(c.days||[]).indexOf(parseDate(ds).getDay())>=0;}
+  var dd=dayDiff(st,ds);return dd>=0&&dd%n===0;}
+function choreDue(c,ds){if(choreFreq(c)==="custom")return customDue(c,ds);if(choreFreq(c)==="once"){var dd=onceDoneDay(c,c.personId==="open");return ds>=(c.date||ds)&&(!dd||dd===ds);}if(choreFreq(c)!=="days")return true;return c.days.indexOf(parseDate(ds).getDay())>=0;}
+function daysList(d){d=(d||[]).slice().sort();return d.join(",")==="1,2,3,4,5"?"Weekdays":d.join(",")==="0,6"?"Weekends":d.map(function(x){return DOW[x];}).join(" ");}
+function choreLabel(c){var f=choreFreq(c);if(f==="custom"){var n=Math.max(1,+c.every||1),t2=choreTimes(c)>1?" \u00b7 up to "+choreTimes(c)+"\u00d7 a day":"";return (c.unit==="week"?(n===1?"Every week":"Every "+n+" weeks")+" \u00b7 "+daysList(c.days):(n===1?"Every day":"Every "+n+" days"))+t2;}if(f==="once"){var d=parseDate(c.date||todayStr()),ts=todayStr();return "One time \u00b7 "+(c.date===ts?"today":c.date<ts?"since "+DOW[d.getDay()]+" "+MON[d.getMonth()].slice(0,3)+" "+d.getDate():DOW[d.getDay()]+" "+MON[d.getMonth()].slice(0,3)+" "+d.getDate());}var t=choreTimes(c)>1?" \u00b7 up to "+choreTimes(c)+"\u00d7 a day":"";if(f==="daily")return "Every day"+t;if(f==="weekly")return weekTimes(c)>1?weekTimes(c)+"\u00d7 a week, any days":"Once a week";return daysList(c.days)+t;}
 
 /* ---------- rendering ---------- */
 var current="dash";
@@ -1766,42 +1778,58 @@ function choreModal(c,kind){
   var opts=state.people.map(function(p){return '<option value="'+p.id+'"'+(c.personId===p.id?" selected":"")+'>'+esc(p.name)+'</option>';}).join("");
   opts+='<option value="open"'+(c.personId==="open"?" selected":"")+'>Anyone (open — any kid can pick up)</option>';
   var days=c.days||[0,1,2,3,4,5,6];
-  var dayBtns=DOW.map(function(d,i){return '<button type="button" class="btn sm dayb'+(days.indexOf(i)>=0?" primary":"")+'" data-d="'+i+'">'+d+'</button>';}).join("");
+  // day chips: single letters on phones, short names on wider screens
+  function chips(id,sel){return '<div class="daychips" id="'+id+'">'+DOW.map(function(d,i){return '<button type="button" class="dchip'+(sel.indexOf(i)>=0?" on":"")+'" data-d="'+i+'" aria-pressed="'+(sel.indexOf(i)>=0)+'" aria-label="'+d+'"><span class="dl">'+d+'</span><span class="ds">'+d.charAt(0)+'</span></button>';}).join("")+'</div>';}
+  var f0=isEdit?choreFreq(c):"daily",cdays=(f0==="custom"&&c.unit==="week")?(c.days||[]):[parseDate(todayStr()).getDay()];
   openModal((isEdit?"Edit ":"New ")+(isTask?"Task":"Chore"),
     '<div class="seg" id="c_kind" style="margin-bottom:4px"><button type="button" data-k="chore"'+(isTask?'':' class="active"')+'>\u2b50 Chore</button><button type="button" data-k="task"'+(isTask?' class="active"':'')+'>\u2705 Task</button></div>'+
     '<div class="hint" id="c_khint" style="margin-top:6px"></div>'+
     '<label class="fld" id="c_tlabel">'+(isTask?"Task":"Chore")+'</label><input class="in" id="c_title" value="'+esc(c.title||"")+'">'+
     '<label class="fld">Who</label><select class="in" id="c_who">'+opts+'</select>'+
     '<div id="c_starswrap"'+(isTask?' style="display:none"':'')+'><label class="fld">Stars each time it\u2019s done</label><input class="in" type="number" min="1" id="c_stars" value="'+(+c.stars?c.stars:1)+'"></div>'+
-    '<label class="fld">How often</label><div class="seg" id="c_freq"><button type="button" data-f="daily">Every day</button><button type="button" data-f="weekly">Once a week</button><button type="button" data-f="days">Certain days</button><button type="button" data-f="once">One time</button></div>'+
-    '<div class="hint" id="c_fhint" style="margin-top:8px"></div>'+
-    '<div id="c_dayswrap"><label class="fld">Days</label><div class="row" id="c_days">'+dayBtns+'</div></div>'+
+    '<label class="fld" for="c_freq">Repeats</label><select class="in" id="c_freq">'+
+      [["daily","Every day"],["days","On certain days of the week"],["weekly","Weekly, on any day"],["custom","Every few days or weeks\u2026"],["once","One time only"]].map(function(o){return '<option value="'+o[0]+'"'+(f0===o[0]?" selected":"")+'>'+o[1]+'</option>';}).join("")+'</select>'+
+    '<div class="hint" id="c_fhint" style="margin-top:6px"></div>'+
+    '<div id="c_dayswrap"><label class="fld">Which days</label>'+chips("c_days",f0==="days"?days:[1,2,3,4,5])+
+      '<div class="row" style="gap:6px;margin-top:8px"><button type="button" class="btn sm dpre" data-p="1,2,3,4,5">Weekdays</button><button type="button" class="btn sm dpre" data-p="0,6">Weekends</button><button type="button" class="btn sm dpre" data-p="">Clear</button></div></div>'+
+    '<div id="c_customwrap" style="display:none"><label class="fld">Every</label>'+
+      '<div class="row" style="gap:8px;flex-wrap:nowrap"><select class="in" id="c_every" style="width:90px;flex:0 0 auto">'+[1,2,3,4,5,6,7,8,10,14,21,28,30].map(function(n){return '<option value="'+n+'"'+((+c.every||2)===n?" selected":"")+'>'+n+'</option>';}).join("")+'</select>'+
+      '<select class="in" id="c_unit" style="flex:1;min-width:0"><option value="day"'+(c.unit!=="week"?" selected":"")+'>days</option><option value="week"'+(c.unit==="week"?" selected":"")+'>weeks</option></select></div>'+
+      '<div id="c_cdayswrap"'+(c.unit==="week"?"":' style="display:none"')+'><label class="fld">On</label>'+chips("c_cdays",cdays)+'</div>'+
+      '<label class="fld" for="c_start">Starting</label><input class="in" type="date" id="c_start" value="'+esc(c.start||todayStr())+'" style="max-width:200px"></div>'+
     '<div id="c_weekwrap" style="display:none"><label class="fld">Times a week</label><select class="in" id="c_perweek" style="max-width:200px">'+[1,2,3,4,5,6,7].map(function(n){return '<option value="'+n+'"'+((+c.perWeek||1)===n?" selected":"")+'>'+(n===1?"Once":n+" times")+'</option>';}).join("")+'</select><div class="hint" style="margin-top:4px">Any days of the week, once a day. Each time earns its stars, and it starts fresh each Sunday.</div></div>'+
     '<div id="c_datewrap" style="display:none"><label class="fld">On</label><input class="in" type="date" id="c_date" value="'+esc(c.date||todayStr())+'" style="max-width:200px"></div>'+
     '<div id="c_timeswrap"'+(isTask?' style="display:none"':'')+'><label class="fld">Times a day</label><div class="seg" id="c_times"><button type="button" data-t="1"'+((+c.perDay||1)<2?' class="active"':'')+'>Once</button><button type="button" data-t="2"'+((+c.perDay||1)>=2?' class="active"':'')+'>Up to twice</button></div><div class="hint" style="margin-top:4px">Twice means it can be ticked off two times that day, earning its stars each time (for jobs like the dishes).</div></div>',
     function(){
-      var sel=[];document.querySelectorAll("#c_days .dayb.primary").forEach(function(b){sel.push(+b.dataset.d);});
-      var fb=document.querySelector("#c_freq button.active");var fr=fb?fb.dataset.f:"daily";
-      if(fr==="days"&&!sel.length)fr="daily";if(fr!=="days")sel=[0,1,2,3,4,5,6];
+      var sel=[];document.querySelectorAll("#c_days .dchip.on").forEach(function(b){sel.push(+b.dataset.d);});
+      var fr=$("#c_freq").value||"daily",cust=null;
+      if(fr==="custom"){var unit=$("#c_unit").value,cd=[];document.querySelectorAll("#c_cdays .dchip.on").forEach(function(b){cd.push(+b.dataset.d);});
+        cust={every:+$("#c_every").value||1,unit:unit,start:$("#c_start").value||todayStr()};
+        if(unit==="week"){if(!cd.length)cd=[parseDate(cust.start).getDay()];cust.days=cd;}
+        else if(cust.every===1)fr="daily";}
+      if(fr==="days"&&!sel.length)fr="daily";if(fr==="days"&&sel.length===7)fr="daily";if(fr!=="days")sel=(cust&&cust.days)?cust.days:[0,1,2,3,4,5,6];
       var onDate=fr==="once"?($("#c_date").value||todayStr()):null;
       var task=(document.querySelector("#c_kind button.active")||{}).dataset.k==="task";
       var tb=document.querySelector("#c_times button.active"),per=(!task&&fr!=="weekly"&&fr!=="once"&&tb)?Math.min(CHORE_MAX_PER_DAY,+tb.dataset.t||1):1;
       var o={id:c.id||uid(),title:$("#c_title").value.trim()||(task?"Task":"Chore"),personId:$("#c_who").value,stars:task?0:Math.max(1,+$("#c_stars").value||1),days:sel,freq:fr,done:c.done||{},doneBy:c.doneBy||{}};
       if(per>1)o.perDay=per;if(onDate)o.date=onDate;
       if(fr==="weekly"){var pw=+($("#c_perweek")||{}).value||1;if(pw>1)o.perWeek=Math.min(7,pw);}
+      if(fr==="custom"&&cust){o.every=cust.every;o.unit=cust.unit;o.start=cust.start;}
       if(isEdit)state.chores=state.chores.map(function(x){return x.id===c.id?o:x;});else state.chores.push(o);
       save();closeModal();render();
     },
     isEdit?function(){state.chores=state.chores.filter(function(x){return x.id!==c.id;});save();closeModal();render();}:null
   );
   setTimeout(function(){
-    document.querySelectorAll("#c_days .dayb").forEach(function(b){b.onclick=function(){b.classList.toggle("primary");};});
-    var HINTS={once:"Just once. It shows from that day until someone ticks it off, then it\u2019s gone.",daily:"Comes back every day and resets each morning.",weekly:"Do it on any day of the week. It starts fresh each Sunday.",days:"Only shows on the days you pick, and resets each morning."};
-    function timesShown(){var k=document.querySelector("#c_kind button.active"),f=document.querySelector("#c_freq button.active"),w=$("#c_timeswrap");if(w)w.style.display=(k&&k.dataset.k==="task")||(f&&(f.dataset.f==="weekly"||f.dataset.f==="once"))?"none":"";}
+    document.querySelectorAll("#modal .dchip").forEach(function(b){b.onclick=function(){b.classList.toggle("on");b.setAttribute("aria-pressed",b.classList.contains("on"));};});
+    document.querySelectorAll("#modal .dpre").forEach(function(p){p.onclick=function(){var on=p.dataset.p?p.dataset.p.split(",").map(Number):[];document.querySelectorAll("#c_days .dchip").forEach(function(b){var y=on.indexOf(+b.dataset.d)>=0;b.classList.toggle("on",y);b.setAttribute("aria-pressed",y);});};});
+    var un=$("#c_unit");if(un)un.onchange=function(){var w=$("#c_cdayswrap");if(w)w.style.display=un.value==="week"?"":"none";};
+    var HINTS={custom:"For jobs that come round every few days or weeks, like changing bed sheets every 2 weeks. It resets each morning it\u2019s due.",once:"Just once. It shows from that day until someone ticks it off, then it\u2019s gone.",daily:"Comes back every day and resets each morning.",weekly:"Do it on any day of the week. It starts fresh each Sunday.",days:"Only shows on the days you pick, and resets each morning."};
+    function timesShown(){var k=document.querySelector("#c_kind button.active"),fv=$("#c_freq").value,w=$("#c_timeswrap");if(w)w.style.display=(k&&k.dataset.k==="task")||fv==="weekly"||fv==="once"?"none":"";}
     document.querySelectorAll("#c_times button").forEach(function(b){b.onclick=function(){document.querySelectorAll("#c_times button").forEach(function(x){x.classList.toggle("active",x===b);});};});
-    function setF(f){document.querySelectorAll("#c_freq button").forEach(function(b){b.classList.toggle("active",b.dataset.f===f);});var w=$("#c_dayswrap");if(w)w.style.display=f==="days"?"":"none";var dw=$("#c_datewrap");if(dw)dw.style.display=f==="once"?"":"none";var ww=$("#c_weekwrap");if(ww)ww.style.display=f==="weekly"?"":"none";timesShown();var h=$("#c_fhint");if(h)h.textContent=HINTS[f];}
-    document.querySelectorAll("#c_freq button").forEach(function(b){b.onclick=function(){setF(b.dataset.f);};});
-    setF(isEdit?choreFreq(c):"daily");
+    function setF(f){$("#c_freq").value=f;var cw=$("#c_customwrap");if(cw)cw.style.display=f==="custom"?"":"none";var w=$("#c_dayswrap");if(w)w.style.display=f==="days"?"":"none";var dw=$("#c_datewrap");if(dw)dw.style.display=f==="once"?"":"none";var ww=$("#c_weekwrap");if(ww)ww.style.display=f==="weekly"?"":"none";timesShown();var h=$("#c_fhint");if(h)h.textContent=HINTS[f];}
+    $("#c_freq").onchange=function(){setF($("#c_freq").value);};
+    setF(f0);
     var KH={chore:"Earns stars each time it\u2019s done.",task:"No stars. Finishing every task due that day earns the task list bonus."};
     function setK(k){document.querySelectorAll("#c_kind button").forEach(function(b){b.classList.toggle("active",b.dataset.k===k);});
       var w=$("#c_starswrap");if(w)w.style.display=k==="task"?"none":"";setTimeout(timesShown,0);var h=$("#c_khint");if(h)h.textContent=KH[k];

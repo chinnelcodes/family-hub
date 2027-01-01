@@ -619,7 +619,7 @@ test("chores can be done up to twice a day, earning stars each time", async () =
   assert.equal(await page.locator("#c_timeswrap").isVisible(), false, "tasks: once only");
   await page.evaluate(() => closeModal());
   await page.evaluate(() => choreModal(null, "chore"));
-  await page.locator("#c_freq button[data-f='weekly']").click();
+  await page.selectOption("#c_freq", "weekly");
   assert.equal(await page.locator("#c_timeswrap").isVisible(), false, "once a week: once only");
   await page.evaluate(() => closeModal());
   // the import file can set it
@@ -634,7 +634,7 @@ test("one-time chores: show from their day until done, earn stars once, then dro
   await page.evaluate(() => choreModal(null, "chore"));
   await page.fill("#c_title", "Clean out the garage");
   await page.selectOption("#c_who", "p_ava");
-  await page.locator("#c_freq button[data-f='once']").click();
+  await page.selectOption("#c_freq", "once");
   assert.equal(await page.locator("#c_date").isVisible(), true);
   assert.equal(await page.locator("#c_timeswrap").isVisible(), false, "one-time chores are done once");
   assert.equal(await page.inputValue("#c_date"), await page.evaluate(() => todayStr()), "defaults to today");
@@ -669,7 +669,7 @@ test("up for grabs: a weekly chore can be done a set number of times, any days; 
   await page.evaluate(() => choreModal(null, "chore"));
   await page.fill("#c_title", "Vacuum the stairs");
   await page.selectOption("#c_who", "open");
-  await page.locator("#c_freq button[data-f='weekly']").click();
+  await page.selectOption("#c_freq", "weekly");
   assert.equal(await page.locator("#c_perweek").isVisible(), true);
   assert.equal(await page.locator("#c_timeswrap").isVisible(), false);
   await page.selectOption("#c_perweek", "3");
@@ -703,6 +703,68 @@ test("up for grabs: a weekly chore can be done a set number of times, any days; 
   // and up-for-grabs chores can still be every day
   await page.evaluate(() => { state.chores.push({ id: "od", title: "Feed the fish", personId: "open", stars: 1, freq: "daily", days: [0, 1, 2, 3, 4, 5, 6], done: {}, doneBy: {} }); save(); render(); });
   assert.match(await page.locator("#view-chores .item", { hasText: "Feed the fish" }).innerText(), /Every day/);
+  await ctx.close();
+});
+
+test("repeats: every day, certain days, weekly, custom (every few days or weeks) and one time", async () => {
+  const { page, ctx } = await hub("phone");
+  await kids(page);
+  const save = () => page.locator("#modal .actions .btn.primary").last().click();
+  const open = async (title) => { await page.evaluate(() => choreModal(null, "chore")); await page.waitForFunction(() => document.getElementById("c_freq").onchange); await page.fill("#c_title", title); await page.selectOption("#c_who", "p_ava"); };
+  const last = () => page.evaluate(() => state.chores[state.chores.length - 1]);
+  const due = (ds) => page.evaluate((ds) => choreDue(state.chores[state.chores.length - 1], ds), ds);
+  // certain days, with the Weekdays / Weekends shortcuts
+  await open("Pack lunch");
+  await page.selectOption("#c_freq", "days");
+  await page.click(".dpre[data-p='0,6']");
+  await page.locator("#c_days .dchip[data-d='3']").click();   // + Wednesday
+  await save();
+  assert.deepEqual((await last()).days.sort(), [0, 3, 6]);
+  assert.equal(await due("2026-09-30"), true);   // Wed
+  assert.equal(await due("2026-10-01"), false);  // Thu
+  // custom: every 3 days from a start date
+  await open("Water the plants");
+  await page.selectOption("#c_freq", "custom");
+  assert.equal(await page.locator("#c_cdayswrap").isVisible(), false, "days only for weeks");
+  await page.selectOption("#c_every", "3");
+  await page.selectOption("#c_unit", "day");
+  await page.fill("#c_start", "2026-09-28");
+  await save();
+  assert.deepEqual(await page.evaluate(() => { const c = state.chores[state.chores.length - 1]; return [c.freq, c.every, c.unit, c.start]; }), ["custom", 3, "day", "2026-09-28"]);
+  assert.deepEqual(await Promise.all(["2026-09-27", "2026-09-28", "2026-09-29", "2026-10-01", "2026-10-04"].map(due)), [false, true, false, true, true]);
+  assert.equal(await page.evaluate(() => choreLabel(state.chores[state.chores.length - 1])), "Every 3 days");
+  // custom: every 2 weeks on Mon and Thu
+  await open("Change bed sheets");
+  await page.selectOption("#c_freq", "custom");
+  await page.selectOption("#c_every", "2");
+  await page.selectOption("#c_unit", "week");
+  assert.equal(await page.locator("#c_cdayswrap").isVisible(), true);
+  await page.evaluate(() => document.querySelectorAll("#c_cdays .dchip.on").forEach((b) => b.click()));
+  await page.locator("#c_cdays .dchip[data-d='1']").click();
+  await page.locator("#c_cdays .dchip[data-d='4']").click();
+  await page.fill("#c_start", "2026-09-28");
+  await save();
+  assert.equal(await page.evaluate(() => choreLabel(state.chores[state.chores.length - 1])), "Every 2 weeks · Mon Thu");
+  assert.deepEqual(await Promise.all(["2026-09-28", "2026-10-01", "2026-10-05", "2026-10-08", "2026-10-12", "2026-10-13"].map(due)), [true, true, false, false, true, false]);
+  // editing opens with the same choices
+  await page.evaluate(() => choreModal(state.chores[state.chores.length - 1]));
+  await page.waitForFunction(() => document.getElementById("c_freq").onchange);
+  assert.deepEqual(await page.evaluate(() => [c_freq.value, c_every.value, c_unit.value, [...document.querySelectorAll("#c_cdays .dchip.on")].map((b) => +b.dataset.d)]), ["custom", "2", "week", [1, 4]]);
+  await page.evaluate(() => closeModal());
+  // day chips: single letters in a row on a phone
+  await page.evaluate(() => choreModal(null, "chore"));
+  await page.selectOption("#c_freq", "days");
+  const chips = await page.evaluate(() => { const bs = [...document.querySelectorAll("#c_days .dchip")]; return { text: bs.map((b) => b.innerText.trim()).join(""), rows: new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top))).size }; });
+  assert.equal(chips.text, "SMTWTFS");
+  assert.equal(chips.rows, 1, "all seven days on one line");
+  await ctx.close();
+});
+
+test("repeats: day chips show short names on a tablet", async () => {
+  const { page, ctx } = await hub("tabletLandscape");
+  await page.evaluate(() => choreModal(null, "chore"));
+  await page.selectOption("#c_freq", "days");
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll("#c_days .dchip")].map((b) => b.innerText.trim()).join(" ")), "Sun Mon Tue Wed Thu Fri Sat");
   await ctx.close();
 });
 
