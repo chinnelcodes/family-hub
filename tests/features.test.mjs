@@ -989,6 +989,47 @@ test("slideshow videos play muted; the speaker button turns sound on without end
   await ctx.close();
 });
 
+async function makeTestVideo(page, seconds = 2) {
+  return page.evaluate(async (seconds) => {
+    const cv = document.createElement("canvas"); cv.width = 320; cv.height = 180; const g = cv.getContext("2d");
+    const rec = new MediaRecorder(cv.captureStream(15), { mimeType: "video/webm" }), parts = [];
+    rec.ondataavailable = (e) => parts.push(e.data);
+    let t = 0; const iv = setInterval(() => { g.fillStyle = t < 3 ? "#000" : "hsl(" + (t * 25) + ",70%,55%)"; g.fillRect(0, 0, 320, 180); t++; }, 60);   // starts black, like many phone videos
+    rec.start(); await new Promise((r) => setTimeout(r, seconds * 1000)); rec.stop(); await new Promise((r) => (rec.onstop = r)); clearInterval(iv);
+    window.__vid = new File(parts, "clip.webm", { type: "video/webm" });
+  }, seconds);
+}
+
+test("videos get a thumbnail when added (skipping a black first frame)", async () => {
+  const { page, ctx } = await hub("tabletLandscape");
+  await makeTestVideo(page);
+  const r = await page.evaluate(async () => { const p = await prepFile(window.__vid); if (!p.thumb) return null;
+    const im = await createImageBitmap(p.thumb), c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d"); g.drawImage(im, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2];
+    return { w: p.meta.w, brightness: s / (d.length / 4) }; });
+  assert.ok(r, "a thumbnail was made");
+  assert.equal(r.w, 320);
+  assert.ok(r.brightness > 60, "the thumbnail isn't the black opening frame (" + Math.round(r.brightness) + ")");
+  await ctx.close();
+});
+
+test("videos added without a thumbnail get one in the background, for every device", async () => {
+  const sc = H.fakeScript();
+  const { page, ctx } = await H.openHub("tabletLandscape", { script: sc, before: `localStorage.setItem("familyHub.joined", ${JSON.stringify(H.SCRIPT_URL)})` });
+  await page.evaluate((url) => { state.settings.sync = { gasUrl: url, passphrase: "pw" }; state.settings.mediaStore = "save"; persistLocalOnly(); }, H.SCRIPT_URL);
+  await makeTestVideo(page);
+  // an older upload: the video went up with no thumbnail
+  const id = await page.evaluate(async () => uploadPrepared({ blob: window.__vid, thumb: null, meta: { type: "video", mime: "video/webm", w: 0, h: 0 } }, () => {}));
+  assert.equal(sc.store.has(id + "|t"), false);
+  await page.evaluate(async () => { privListAt = 0; await fetchPrivateMedia(true); });
+  await page.waitForFunction((id) => privItems[id] && privItems[id].thumb, id, { timeout: 30000 });
+  assert.equal(sc.store.has(id + "|t"), true, "the thumbnail was uploaded");
+  // another device reading the list sees it has a thumbnail now
+  const thumbFlag = await page.evaluate(async (id) => { const m = await fetch(scriptUrl({ media: "list" })).then((r) => r.json()); const it = m.items.find((x) => x.id === id); return JSON.parse(new TextDecoder().decode(await decPart(new Uint8Array(_unb64(it.m))))).thumb; }, id);
+  assert.equal(thumbFlag, true);
+  await ctx.close();
+});
+
 // ---------------- Phone swipe navigation ----------------
 async function swipe(page, selector, dx) {
   await page.evaluate(({ selector, dx }) => {

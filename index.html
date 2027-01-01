@@ -75,7 +75,7 @@
     nav button{flex:0 0 auto;min-width:62px;font-size:.68rem}
   }
 
-  main{flex:1;min-width:0;overflow-y:auto;overscroll-behavior-y:contain;padding:18px;padding-bottom:calc(18px + env(safe-area-inset-bottom));-webkit-overflow-scrolling:touch}
+  main{flex:1;min-width:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;padding:18px;padding-bottom:calc(18px + env(safe-area-inset-bottom));-webkit-overflow-scrolling:touch}
   .view{display:none}
   .view.active{display:block}
   .view.slide-l{animation:fhSlideL .22s ease-out}
@@ -132,7 +132,7 @@
     .wkcol.empty{flex-direction:row;align-items:baseline;gap:10px;padding:8px 12px}
     .wkcol.empty .wh{margin:0}
     .wkcol .wkempty{display:block;color:var(--dim);font-size:.85rem}
-    .cal-head{gap:6px}
+    .cal-head{gap:6px;flex-wrap:wrap}
     .cal-head h3{font-size:1rem;white-space:nowrap}
     .cal-head .iconbtn{width:38px;height:38px;flex:0 0 auto}
     .cal-head .btn{padding:8px 10px;font-size:.85rem;white-space:nowrap}
@@ -229,7 +229,7 @@
   .taskbonus.got{background:color-mix(in srgb,var(--good) 18%,var(--panel2));color:var(--text);font-weight:600}
   .kidcard .empty-mini{color:var(--dim);font-size:.85rem;padding:8px 0}
 
-  .sec-head{display:flex;align-items:center;justify-content:space-between;margin:4px 2px 10px}
+  .sec-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:4px 2px 10px}
   .sec-head h2{margin:0;font-size:1.2rem}
   .ic{display:inline-flex;align-items:center;color:var(--accent)}
   .ic svg{width:22px;height:22px}
@@ -2391,7 +2391,7 @@ function renderPhotos(){
   var head=el("div","sec-head");
   var h=el("h2");h.style.cssText="margin:0;font-size:1.2rem";h.textContent="Photos";
   head.appendChild(h);
-  var right=el("div");right.style.cssText="display:flex;gap:8px;align-items:center";
+  var right=el("div");right.style.cssText="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;min-width:0";   // wraps on phones instead of running off the side
   var seg=el("div","seg");
   [["grid","Grid"],["theater","Theater"]].forEach(function(o){var b=el("button",photoMode===o[0]?"active":"",o[1]);b.onclick=function(){photoMode=o[0];renderPhotos();};seg.appendChild(b);});
   right.appendChild(seg);
@@ -4257,18 +4257,18 @@ function fetchPrivateMedia(force){
     if(j&&j.error)throw new Error(j.error);
     var items=(j&&j.items)||[];
     return Promise.all(items.map(function(it){
-      if(privItems[it.id])return privItems[it.id];
+      if(privItems[it.id]){privItems[it.id].mEnc=it.m;if(!privItems[it.id].thumb)return decPart(new Uint8Array(_unb64(it.m))).then(function(pt){var mt=JSON.parse(new TextDecoder().decode(pt));privItems[it.id].thumb=!!mt.thumb;return privItems[it.id];}).catch(function(){return privItems[it.id];});return privItems[it.id];}
       return decPart(new Uint8Array(_unb64(it.m))).then(function(pt){
         var meta=JSON.parse(new TextDecoder().decode(pt));
         var o={priv:true,id:it.id,type:meta.type,mime:meta.mime,parts:meta.parts,thumb:!!meta.thumb,added:meta.added||0,kind:meta.kind||"",
-          orient:(meta.h&&meta.w&&meta.h>meta.w*1.1)?"p":"l",url:null,thumbUrl:null};
+          orient:(meta.h&&meta.w&&meta.h>meta.w*1.1)?"p":"l",url:null,thumbUrl:null,mEnc:it.m};
         privItems[it.id]=o;return o;
       }).catch(function(){return null;}); // wrong passphrase or damaged item: skip it
     }));
   }).then(function(list){
     saveMediaIndex(list);setTimeout(warmRecipePhotos,2000);
     privList=list.filter(function(m){return m&&m.kind!=="recipe";}).sort(function(a,b){return b.added-a.added;});   // recipe photos stay out of Photos and the slideshow
-    privListAt=Date.now();privListP=null;setTimeout(warmCache,3000);return privList;
+    privListAt=Date.now();privListP=null;setTimeout(warmCache,3000);setTimeout(backfillVideoThumbs,5000);return privList;
   }).catch(function(){privListP=null;return privList;});
   return privListP;
 }
@@ -4279,6 +4279,7 @@ function ensureUrl(m){
   m._p=pool(idxs,3,function(i){return getPart(m.id,i).then(decPart);}).then(function(bufs){
     m.url=URL.createObjectURL(new Blob(bufs,{type:m.mime}));m._p=null;
     if(m.type==="image"&&mediaStoreMode()!=="save"){imageUrlQueue.push(m);while(imageUrlQueue.length>12){var oi=imageUrlQueue.shift();if(oi!==m&&oi.url){URL.revokeObjectURL(oi.url);oi.url=null;}}}
+    if(m.type==="video"&&!m.thumb)setTimeout(backfillVideoThumbs,2000);
     if(m.type==="video"){videoUrlQueue.push(m);while(videoUrlQueue.length>2){var old=videoUrlQueue.shift();if(old!==m&&old.url){URL.revokeObjectURL(old.url);old.url=null;}}}
     return m.url;
   }).catch(function(e){m._p=null;throw e;});
@@ -4314,17 +4315,54 @@ function loadImageEl(file){
     im.onload=function(){res({el:im,w:im.naturalWidth,h:im.naturalHeight,done:function(){URL.revokeObjectURL(u);}});};
     im.onerror=function(){URL.revokeObjectURL(u);rej(new Error("Can't read this image"));};im.src=u;});
 }
-function videoInfo(file){
+/* grab a frame from a video for its thumbnail. iPhones only hand over frames once the video has started,
+   so it plays (muted) for a moment, skips black opening frames, and gives up quietly after 12 s */
+function videoFrame(url){
   return new Promise(function(res){
-    var u=URL.createObjectURL(file),v=document.createElement("video"),fin=false;
-    function done(r){if(fin)return;fin=true;URL.revokeObjectURL(u);res(r);}
-    v.muted=true;v.playsInline=true;v.preload="auto";
-    v.onloadedmetadata=function(){try{v.currentTime=Math.min(1,(v.duration||2)/2);}catch(e){done({w:v.videoWidth,h:v.videoHeight,thumb:null});}};
-    v.onseeked=function(){canvasBlob(v,v.videoWidth,v.videoHeight,480,.7).then(function(b){done({w:v.videoWidth,h:v.videoHeight,thumb:b});});};
-    v.onerror=function(){done({w:0,h:0,thumb:null});};
-    setTimeout(function(){done({w:v.videoWidth||0,h:v.videoHeight||0,thumb:null});},8000);
-    v.src=u;
+    var v=document.createElement("video"),fin=false,tries=0;
+    function done(r){if(fin)return;fin=true;try{v.pause();v.removeAttribute("src");v.load();}catch(e){}res(r);}
+    v.muted=true;v.defaultMuted=true;v.playsInline=true;v.setAttribute("playsinline","");v.setAttribute("muted","");v.preload="auto";v.crossOrigin="anonymous";
+    function grab(){
+      if(fin||!v.videoWidth)return;
+      var c=document.createElement("canvas"),sc=Math.min(1,480/Math.max(v.videoWidth,v.videoHeight));c.width=Math.max(1,Math.round(v.videoWidth*sc));c.height=Math.max(1,Math.round(v.videoHeight*sc));
+      var g=c.getContext("2d");g.drawImage(v,0,0,c.width,c.height);
+      var px;try{px=g.getImageData(0,0,c.width,c.height).data;}catch(e){px=null;}
+      var sum=0,n=0;if(px)for(var k=0;k<px.length;k+=4*97){sum+=px[k]+px[k+1]+px[k+2];n++;}
+      if(px&&n&&sum/n<24&&tries<3&&v.duration>1){tries++;try{v.currentTime=Math.min(v.duration-0.1,v.duration*(0.2+0.25*tries));}catch(e){}return;}   // too dark: try further in
+      c.toBlob(function(b){done(b?{blob:b,w:v.videoWidth,h:v.videoHeight}:{blob:null,w:v.videoWidth,h:v.videoHeight});},"image/jpeg",.7);
+    }
+    v.onloadedmetadata=function(){var pp;try{pp=v.play();}catch(e){}if(pp&&pp.then)pp.then(function(){v.pause();try{v.currentTime=Math.min(1,(v.duration||2)/3);}catch(e){}}).catch(function(){try{v.currentTime=Math.min(1,(v.duration||2)/3);}catch(e){}});else{try{v.currentTime=Math.min(1,(v.duration||2)/3);}catch(e){}}};
+    v.onseeked=function(){setTimeout(grab,60);};
+    v.onerror=function(){done({blob:null,w:0,h:0});};
+    setTimeout(function(){if(!fin&&v.videoWidth)grab();setTimeout(function(){done({blob:null,w:v.videoWidth||0,h:v.videoHeight||0});},1500);},12000);
+    v.src=url;try{v.load();}catch(e){}
   });
+}
+function videoInfo(file){
+  var u=URL.createObjectURL(file);
+  return videoFrame(u).then(function(r){URL.revokeObjectURL(u);return {w:r.w,h:r.h,thumb:r.blob};});
+}
+/* videos added before thumbnails worked get one now: from a video that's already on this device
+   (played, or saved copies), the frame is uploaded encrypted and the video's details updated for every device */
+var vthumbBusy=false,vthumbTried={};
+function backfillVideoThumbs(){
+  if(vthumbBusy||!mediaReady()||onMobileData()||navigator.onLine===false)return;
+  var m=privList.filter(function(x){return x&&x.type==="video"&&!x.thumb&&!vthumbTried[x.id]&&x.mEnc&&(x.url||mediaStoreMode()==="save");})[0];
+  if(!m)return;
+  vthumbBusy=true;vthumbTried[m.id]=1;
+  ensureUrl(m).then(function(u){return videoFrame(u);}).then(function(r){
+    if(!r||!r.blob)throw new Error("no frame");
+    return r.blob.arrayBuffer().then(encPart).then(function(b64){return postScript({media:"put",id:m.id,part:"t"},b64);}).then(function(){
+      return decPart(new Uint8Array(_unb64(m.mEnc))).then(function(pt){
+        var meta=JSON.parse(new TextDecoder().decode(pt));meta.thumb=true;if(!meta.w&&r.w){meta.w=r.w;meta.h=r.h;}
+        return encPart(new TextEncoder().encode(JSON.stringify(meta))).then(function(b64){return postScript({media:"put",id:m.id,part:"m"},b64);});
+      });
+    }).then(function(){
+      m.thumb=true;m.thumbUrl=URL.createObjectURL(r.blob);
+      saveMediaIndex(Object.keys(privItems).map(function(k){return privItems[k];}));
+      if(current==="photos"&&photoMode==="grid"&&!document.querySelector("#modalBg.show"))renderPhotos();
+    });
+  }).catch(function(){}).then(function(){vthumbBusy=false;setTimeout(backfillVideoThumbs,1500);});
 }
 /* turn a picked file into {blob, thumb, meta} — photos are resized so they load fast */
 function prepFile(f){

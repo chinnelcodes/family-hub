@@ -106,6 +106,27 @@ test("header leaves extra room at the top when installed on the Home Screen", ()
   assert.match(html, /header\{[^}]*padding:calc\(14px \+ env\(safe-area-inset-top\)\)/);
 });
 
+// ---- With a Parent PIN set (the real setup), headers get a Parent mode button: still nothing sideways ----
+for (const size of [...H.PHONES, "tabletPortrait"]) {
+  test(`${size}: with a Parent PIN set, no tab is wider than the screen (kid mode and parent mode)`, async () => {
+    const { page, ctx, errors } = await hub(size);
+    const problems = [];
+    for (const mode of ["locked", "parent"]) {
+      await page.evaluate((mode) => { setPin("2468"); if (mode === "locked") lockParent(); else unlockParent(); render(); }, mode);
+      for (const v of VIEWS) {
+        await H.show(page, v);
+        const w = await page.evaluate(() => { const m = document.querySelector("main"); return { sw: m.scrollWidth, cw: m.clientWidth, ox: getComputedStyle(m).overflowX }; });
+        if (w.sw > w.cw + 1) problems.push(`${mode} ${v}: content is ${w.sw}px wide in a ${w.cw}px screen (the page can be dragged sideways)`);
+        for (const p of await H.findClipped(page)) problems.push(`${mode} ${v} → ${p}`);
+      }
+    }
+    assert.deepEqual(problems, []);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("main")).overflowX), "hidden", "the content area never scrolls sideways");
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
+
 // ---- Nothing cut off or pushed off screen, on every tab and the main pop-ups ----
 for (const size of Object.keys(H.SIZES)) {
   test(`${size}: no text cut off or pushed off screen on any tab`, async () => {
