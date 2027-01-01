@@ -184,6 +184,7 @@
   #saver{position:fixed;inset:0;background:#000;z-index:100;display:none;align-items:center;justify-content:center}
   #saver.show{display:flex}
   #saver img,#saver video{max-width:100%;max-height:100%;object-fit:contain}
+  #saver .sndbtn{position:absolute;right:22px;top:22px;z-index:3;width:60px;height:60px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:1.6rem;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
   #saver .ov{position:absolute;left:0;right:0;bottom:0;padding:30px;background:linear-gradient(transparent,rgba(0,0,0,.65));pointer-events:none}
   #saver .ov .t{font-size:2.4rem;font-weight:700}
   #saver .ov .d{font-size:1.2rem;color:#cfd6f0}
@@ -222,6 +223,7 @@
   .starpill{display:inline-flex;align-items:center;gap:4px;font-size:.75rem;font-weight:700;line-height:1;padding:4px 9px 4px 7px;border-radius:999px;background:color-mix(in srgb,var(--warn) 30%,var(--panel));color:var(--text);white-space:nowrap;vertical-align:middle}
   .starpill .s{font-size:.85em}
   .mini .starpill{margin-left:6px;font-size:.7rem;padding:3px 8px 3px 6px}
+  .chk .chkn{font-size:.7rem;font-weight:800;letter-spacing:-.02em}
   .taskbonus{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--panel2);color:var(--dim);font-size:.82rem;line-height:1.5}
   .taskbonus .tbn{float:right;font-weight:700;color:var(--text)}
   .taskbonus.got{background:color-mix(in srgb,var(--good) 18%,var(--panel2));color:var(--text);font-weight:600}
@@ -745,7 +747,7 @@ function starBalance(pid){
   var earned=0,spent=0;
   state.chores.forEach(function(c){
     var st=+c.stars||0;
-    if(c.personId===pid){for(var ds in (c.done||{})){if(c.done[ds])earned+=st;}}
+    if(c.personId===pid){for(var ds in (c.done||{})){earned+=st*doneCount(c,ds);}}
     else if(c.personId==="open"){for(var ds2 in (c.doneBy||{})){if(c.doneBy[ds2]===pid)earned+=st;}}
   });
   var tb=(state.taskBonuses||{})[pid]||{};for(var bd in tb)earned+=+tb[bd]||0;   // task-list bonuses
@@ -830,9 +832,18 @@ function choresOn(dateStr){
 /* chore frequency: daily, once a week (any day, Sun–Sat), or set days */
 function choreFreq(c){return c.freq||((!c.days||!c.days.length||c.days.length===7)?"daily":"days");}
 function weekKeys(ds){var d=parseDate(ds);d.setDate(d.getDate()-d.getDay());var out=[];for(var i=0;i<7;i++){var x=new Date(d);x.setDate(d.getDate()+i);out.push(fmtDate(x));}return out;}
-function choreDoneKey(c,ds,open){var m=open?(c.doneBy||{}):(c.done||{});if(choreFreq(c)!=="weekly")return m[ds]?ds:null;var ks=weekKeys(ds);for(var i=0;i<ks.length;i++)if(m[ks[i]])return ks[i];return null;}
-function choreDue(c,ds){if(choreFreq(c)!=="days")return true;return c.days.indexOf(parseDate(ds).getDay())>=0;}
-function choreLabel(c){var f=choreFreq(c);if(f==="daily")return "Every day";if(f==="weekly")return "Once a week";return c.days.map(function(d){return DOW[d];}).join(" ");}
+function onceFinished(c,ts){if(choreFreq(c)!=="once")return false;var d=onceDoneDay(c,c.personId==="open");return !!d&&d<ts;}   // done on an earlier day: drop off the list
+function onceDoneDay(c,open){var m=open?(c.doneBy||{}):(c.done||{});for(var k in m)if(m[k])return k;return null;}
+function choreDoneKey(c,ds,open){var m=open?(c.doneBy||{}):(c.done||{});if(choreFreq(c)==="once")return onceDoneDay(c,open);if(choreFreq(c)!=="weekly")return m[ds]?ds:null;var ks=weekKeys(ds);for(var i=0;i<ks.length;i++)if(m[ks[i]])return ks[i];return null;}
+/* chores (not tasks, not once-a-week ones) can be done up to twice a day, earning stars each time */
+var CHORE_MAX_PER_DAY=2;
+function choreTimes(c){return (+c.stars&&choreFreq(c)!=="weekly"&&choreFreq(c)!=="once")?Math.min(CHORE_MAX_PER_DAY,Math.max(1,Math.round(+c.perDay||1))):1;}
+function doneCount(c,ds){var v=(c.done||{})[ds];return v===true?1:Math.max(0,+v||0);}
+function choreFull(c,ds){return choreTimes(c)>1?doneCount(c,ds)>=choreTimes(c):!!choreDoneKey(c,ds);}
+function chkMark(c,ds){var t=choreTimes(c);if(t<2)return choreDoneKey(c,ds)?"\u2713":"";var n=doneCount(c,ds);return n>=t?"\u2713\u2713":n?'<span class="chkn">'+n+'/'+t+'</span>':"";}
+/* a one-time chore shows from its date until it's done, then stays ticked for the rest of that day */
+function choreDue(c,ds){if(choreFreq(c)==="once"){var dd=onceDoneDay(c,c.personId==="open");return ds>=(c.date||ds)&&(!dd||dd===ds);}if(choreFreq(c)!=="days")return true;return c.days.indexOf(parseDate(ds).getDay())>=0;}
+function choreLabel(c){var f=choreFreq(c);if(f==="once"){var d=parseDate(c.date||todayStr()),ts=todayStr();return "One time \u00b7 "+(c.date===ts?"today":c.date<ts?"since "+DOW[d.getDay()]+" "+MON[d.getMonth()].slice(0,3)+" "+d.getDate():DOW[d.getDay()]+" "+MON[d.getMonth()].slice(0,3)+" "+d.getDate());}var t=choreTimes(c)>1?" \u00b7 up to "+choreTimes(c)+"\u00d7 a day":"";if(f==="daily")return "Every day"+t;if(f==="weekly")return "Once a week";return c.days.map(function(d){return DOW[d];}).join(" ")+t;}
 
 /* ---------- rendering ---------- */
 var current="dash";
@@ -1094,14 +1105,14 @@ function buildSection(key,ts){
     state.people.forEach(function(p){
       var mine=choresOn(ts).filter(function(c){return c.personId===p.id;});
       if(isParent(p)&&!state.chores.some(function(c){return c.personId===p.id;}))return;
-      var done=mine.filter(function(c){return !!choreDoneKey(c,ts);}).length;
+      var done=mine.filter(function(c){return choreFull(c,ts);}).length;
       var card=el("div","kidcard");
       card.appendChild(el("div","kh",'<div class="av" style="background:'+p.color+'">'+esc((p.name||"?").charAt(0).toUpperCase())+'</div><div><div class="kn">'+esc(p.name)+'</div><div class="kc">✓ '+done+'/'+mine.length+' · ⭐ '+starBalance(p.id)+'</div></div>'));
       if(mine.length===0)card.appendChild(el("div","empty-mini","No chores today 🎉"));
       mine.forEach(function(c){
-        var d=!!choreDoneKey(c,ts);
+        var d=choreFull(c,ts);
         var row=el("div","crow"+(d?" done":""));
-        row.innerHTML='<div class="chk">'+(d?"✓":"")+'</div><div class="ct">'+esc(c.title)+'</div><div class="cs">'+starTag(c)+'</div>';
+        row.innerHTML='<div class="chk">'+chkMark(c,ts)+'</div><div class="ct">'+esc(c.title)+'</div><div class="cs">'+starTag(c)+'</div>';
         row.querySelector(".chk").onclick=function(){toggleChore(c.id,ts);};
         card.appendChild(row);
       });
@@ -1521,17 +1532,17 @@ function renderChores(){
   v.appendChild(el("div","hint","Tap a chore to check it off for today. Stars add to that person's balance in Rewards."+(pm?"":" Tap 🔒 Parent mode to add or edit chores.")));
   var ts=todayStr();
   state.people.forEach(function(p){
-    var mine=state.chores.filter(function(c){return c.personId===p.id;});
+    var mine=state.chores.filter(function(c){return c.personId===p.id&&!onceFinished(c,ts);});
     if(isParent(p)&&!mine.length)return;
     var card=el("div","card");
     card.innerHTML='<div class="person-head"><span class="dot" style="background:'+p.color+'"></span><span class="name">'+esc(p.name)+'</span><span class="stars">⭐ '+starBalance(p.id)+'</span></div>';
     if(mine.length===0)card.appendChild(el("div","mini","No chores yet."));
     mine.forEach(function(c){
       var dueToday=choreDue(c,ts);
-      var done=!!choreDoneKey(c,ts);
+      var done=choreFull(c,ts);
       var it=el("div","item"+(done?" done":""));
       var daysLbl=choreLabel(c);
-      it.innerHTML='<div class="chk">'+(done?"✓":"")+'</div><div class="txt"><div>'+esc(c.title)+(dueToday?"":' <span class="mini">(not today)</span>')+'</div><div class="mini">'+esc(daysLbl)+starTag(c)+'</div></div>'+(pm?'<span class="x">✎</span>':'');
+      it.innerHTML='<div class="chk">'+chkMark(c,ts)+'</div><div class="txt"><div>'+esc(c.title)+(dueToday?"":' <span class="mini">(not today)</span>')+'</div><div class="mini">'+esc(daysLbl)+starTag(c)+'</div></div>'+(pm?'<span class="x">✎</span>':'');
       it.querySelector(".chk").onclick=function(e){e.stopPropagation();toggleChore(c.id,ts);};
       if(pm)it.querySelector(".x").onclick=function(e){e.stopPropagation();choreModal(c);};
       card.appendChild(it);
@@ -1540,7 +1551,7 @@ function renderChores(){
     v.appendChild(card);
   });
   // open / anyone chores
-  var opens=state.chores.filter(function(c){return c.personId==="open";});
+  var opens=state.chores.filter(function(c){return c.personId==="open"&&!onceFinished(c,ts);});
   var ocard=el("div","card");
   ocard.innerHTML='<div class="person-head"><span class="dot" style="background:#8892b8"></span><span class="name">Up for grabs</span><span class="mini" style="margin-left:auto">any kid can claim</span></div>';
   if(pm){var osb=el("button","btn sm","Starter set");osb.onclick=function(){choreStarterModal(true);};ocard.querySelector(".person-head").appendChild(osb);}
@@ -1670,10 +1681,12 @@ function importChoresText(text){
       var stars=c.stars!=null?+c.stars||0:1;
       var have=state.chores.filter(function(x){return x.personId===p.id&&x.title.trim().toLowerCase()===title.toLowerCase();})[0];
       if(have){   // already there: take the file's stars and schedule, keep what's been ticked off
-        if((+have.stars||0)!==stars||choreFreq(have)!==freq||(have.days||[]).join()!==days.join()){have.stars=stars;have.freq=freq;have.days=days.slice();updated++;}else skipped++;
+        var per=(+c.perDay>1&&stars)?Math.min(CHORE_MAX_PER_DAY,+c.perDay):1;
+        if((+have.stars||0)!==stars||choreFreq(have)!==freq||(have.days||[]).join()!==days.join()||(+have.perDay||1)!==per){have.stars=stars;have.freq=freq;have.days=days.slice();if(per>1)have.perDay=per;else delete have.perDay;updated++;}else skipped++;
         return;
       }
-      state.chores.push({id:uid(),title:title,personId:p.id,stars:stars,days:days,freq:freq,done:{},doneBy:{}});added++;
+      var nc={id:uid(),title:title,personId:p.id,stars:stars,days:days,freq:freq,done:{},doneBy:{}};if(+c.perDay>1&&stars)nc.perDay=Math.min(CHORE_MAX_PER_DAY,+c.perDay);
+      state.chores.push(nc);added++;
     });
   });
   if(added||updated)save();
@@ -1703,7 +1716,9 @@ function choreImportModal(){
 }
 function toggleChore(id,ds){
   state.chores=state.chores.map(function(c){
-    if(c.id===id){c.done=c.done||{};var k=choreDoneKey(c,ds);if(k)delete c.done[k];else c.done[ds]=true;}
+    if(c.id===id){c.done=c.done||{};var t=choreTimes(c);
+      if(t>1){var n=doneCount(c,ds);if(n>=t)delete c.done[ds];else c.done[ds]=n+1;}   // each tap adds one; tapping a full one clears it
+      else{var k=choreDoneKey(c,ds);if(k)delete c.done[k];else c.done[ds]=true;}}
     return c;
   });
   var tc=state.chores.filter(function(x){return x.id===id;})[0];if(tc)updateTaskBonus(tc.personId,ds);
@@ -1745,15 +1760,20 @@ function choreModal(c,kind){
     '<label class="fld" id="c_tlabel">'+(isTask?"Task":"Chore")+'</label><input class="in" id="c_title" value="'+esc(c.title||"")+'">'+
     '<label class="fld">Who</label><select class="in" id="c_who">'+opts+'</select>'+
     '<div id="c_starswrap"'+(isTask?' style="display:none"':'')+'><label class="fld">Stars each time it\u2019s done</label><input class="in" type="number" min="1" id="c_stars" value="'+(+c.stars?c.stars:1)+'"></div>'+
-    '<label class="fld">How often</label><div class="seg" id="c_freq"><button type="button" data-f="daily">Every day</button><button type="button" data-f="weekly">Once a week</button><button type="button" data-f="days">Certain days</button></div>'+
+    '<label class="fld">How often</label><div class="seg" id="c_freq"><button type="button" data-f="daily">Every day</button><button type="button" data-f="weekly">Once a week</button><button type="button" data-f="days">Certain days</button><button type="button" data-f="once">One time</button></div>'+
     '<div class="hint" id="c_fhint" style="margin-top:8px"></div>'+
-    '<div id="c_dayswrap"><label class="fld">Days</label><div class="row" id="c_days">'+dayBtns+'</div></div>',
+    '<div id="c_dayswrap"><label class="fld">Days</label><div class="row" id="c_days">'+dayBtns+'</div></div>'+
+    '<div id="c_datewrap" style="display:none"><label class="fld">On</label><input class="in" type="date" id="c_date" value="'+esc(c.date||todayStr())+'" style="max-width:200px"></div>'+
+    '<div id="c_timeswrap"'+(isTask?' style="display:none"':'')+'><label class="fld">Times a day</label><div class="seg" id="c_times"><button type="button" data-t="1"'+((+c.perDay||1)<2?' class="active"':'')+'>Once</button><button type="button" data-t="2"'+((+c.perDay||1)>=2?' class="active"':'')+'>Up to twice</button></div><div class="hint" style="margin-top:4px">Twice means it can be ticked off two times that day, earning its stars each time (for jobs like the dishes).</div></div>',
     function(){
       var sel=[];document.querySelectorAll("#c_days .dayb.primary").forEach(function(b){sel.push(+b.dataset.d);});
       var fb=document.querySelector("#c_freq button.active");var fr=fb?fb.dataset.f:"daily";
       if(fr==="days"&&!sel.length)fr="daily";if(fr!=="days")sel=[0,1,2,3,4,5,6];
+      var onDate=fr==="once"?($("#c_date").value||todayStr()):null;
       var task=(document.querySelector("#c_kind button.active")||{}).dataset.k==="task";
+      var tb=document.querySelector("#c_times button.active"),per=(!task&&fr!=="weekly"&&fr!=="once"&&tb)?Math.min(CHORE_MAX_PER_DAY,+tb.dataset.t||1):1;
       var o={id:c.id||uid(),title:$("#c_title").value.trim()||(task?"Task":"Chore"),personId:$("#c_who").value,stars:task?0:Math.max(1,+$("#c_stars").value||1),days:sel,freq:fr,done:c.done||{},doneBy:c.doneBy||{}};
+      if(per>1)o.perDay=per;if(onDate)o.date=onDate;
       if(isEdit)state.chores=state.chores.map(function(x){return x.id===c.id?o:x;});else state.chores.push(o);
       save();closeModal();render();
     },
@@ -1761,13 +1781,15 @@ function choreModal(c,kind){
   );
   setTimeout(function(){
     document.querySelectorAll("#c_days .dayb").forEach(function(b){b.onclick=function(){b.classList.toggle("primary");};});
-    var HINTS={daily:"Comes back every day and resets each morning.",weekly:"Do it any day of the week. It stays checked until the week starts fresh on Sunday.",days:"Only shows on the days you pick, and resets each morning."};
-    function setF(f){document.querySelectorAll("#c_freq button").forEach(function(b){b.classList.toggle("active",b.dataset.f===f);});var w=$("#c_dayswrap");if(w)w.style.display=f==="days"?"":"none";var h=$("#c_fhint");if(h)h.textContent=HINTS[f];}
+    var HINTS={once:"Just once. It shows from that day until someone ticks it off, then it\u2019s gone.",daily:"Comes back every day and resets each morning.",weekly:"Do it any day of the week. It stays checked until the week starts fresh on Sunday.",days:"Only shows on the days you pick, and resets each morning."};
+    function timesShown(){var k=document.querySelector("#c_kind button.active"),f=document.querySelector("#c_freq button.active"),w=$("#c_timeswrap");if(w)w.style.display=(k&&k.dataset.k==="task")||(f&&(f.dataset.f==="weekly"||f.dataset.f==="once"))?"none":"";}
+    document.querySelectorAll("#c_times button").forEach(function(b){b.onclick=function(){document.querySelectorAll("#c_times button").forEach(function(x){x.classList.toggle("active",x===b);});};});
+    function setF(f){document.querySelectorAll("#c_freq button").forEach(function(b){b.classList.toggle("active",b.dataset.f===f);});var w=$("#c_dayswrap");if(w)w.style.display=f==="days"?"":"none";var dw=$("#c_datewrap");if(dw)dw.style.display=f==="once"?"":"none";timesShown();var h=$("#c_fhint");if(h)h.textContent=HINTS[f];}
     document.querySelectorAll("#c_freq button").forEach(function(b){b.onclick=function(){setF(b.dataset.f);};});
     setF(isEdit?choreFreq(c):"daily");
     var KH={chore:"Earns stars each time it\u2019s done.",task:"No stars. Finishing every task due that day earns the task list bonus."};
     function setK(k){document.querySelectorAll("#c_kind button").forEach(function(b){b.classList.toggle("active",b.dataset.k===k);});
-      var w=$("#c_starswrap");if(w)w.style.display=k==="task"?"none":"";var h=$("#c_khint");if(h)h.textContent=KH[k];
+      var w=$("#c_starswrap");if(w)w.style.display=k==="task"?"none":"";setTimeout(timesShown,0);var h=$("#c_khint");if(h)h.textContent=KH[k];
       var l=$("#c_tlabel");if(l)l.textContent=k==="task"?"Task":"Chore";var t=document.querySelector("#modal h3");if(t)t.textContent=(isEdit?"Edit ":"New ")+(k==="task"?"Task":"Chore");}
     document.querySelectorAll("#c_kind button").forEach(function(b){b.onclick=function(){setK(b.dataset.k);};});
     setK(isTask?"task":"chore");
@@ -4429,8 +4451,10 @@ function preloadOrient(){
   });
   return Promise.all(ps);
 }
+var saverSound=false;   // slideshow videos start muted each time; the speaker button turns sound on until the slideshow ends
 function startSaver(){
   lockParent(); // kids can't sneak past lock via screensaver
+  saverSound=false;
   fetchDriveMedia(false).then(function(){
     $("#saver").classList.add("show");
     slideIdx=0;
@@ -4484,8 +4508,13 @@ function showSlide(){
   }
   slideIdx++;
   if(m.type==="video"){
-    s.innerHTML='<video src="'+m.url+'" autoplay muted playsinline></video>'+ov;
-    var vid=s.querySelector("video");
+    s.innerHTML='<video src="'+m.url+'" autoplay muted playsinline></video>'+ov+
+      '<button type="button" class="sndbtn" aria-label="Sound on"></button>';
+    var vid=s.querySelector("video"),sb=s.querySelector(".sndbtn");
+    function showSnd(){var on=!vid.muted;sb.textContent=on?"\ud83d\udd0a":"\ud83d\udd07";sb.setAttribute("aria-label",on?"Sound off":"Sound on");sb.setAttribute("aria-pressed",on?"true":"false");}
+    if(saverSound){vid.muted=false;var pp=vid.play();if(pp&&pp.catch)pp.catch(function(){vid.muted=true;vid.play();showSnd();});}   // browsers may insist on muted autoplay
+    showSnd();
+    sb.onclick=function(e){e.stopPropagation();saverSound=vid.muted;vid.muted=!saverSound;if(saverSound){var p2=vid.play();if(p2&&p2.catch)p2.catch(function(){});}showSnd();};
     vid.onended=showSlide;slideTimer=setTimeout(showSlide,30000);
   }else{
     s.innerHTML='<img src="'+m.url+'" alt="">'+ov;
@@ -4497,7 +4526,7 @@ function stopSaver(){
   if(slideTimer)clearTimeout(slideTimer);
   resetIdle();
 }
-$("#saver").onclick=stopSaver;
+$("#saver").onclick=function(e){if(e.target&&e.target.closest&&e.target.closest(".sndbtn"))return;stopSaver();};   // tapping anywhere else ends the slideshow
 function resetIdle(){
   if(idleTimer)clearTimeout(idleTimer);
   if(state.settings.saverOn===false)return;   // screensaver switched off on this device

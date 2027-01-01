@@ -64,7 +64,8 @@
     "Cal"
    ],
    "freq": "daily",
-   "stars": 1
+   "stars": 1,
+   "perDay": 2
   }
  ]
 }

@@ -584,6 +584,84 @@ test("Chores tab: + adds either a chore (with stars) or a task (no stars)", asyn
   await ctx.close();
 });
 
+test("chores can be done up to twice a day, earning stars each time", async () => {
+  const { page, ctx } = await hub("phone");
+  await kids(page);
+  // set up in the editor
+  await page.evaluate(() => choreModal(null, "chore"));
+  await page.fill("#c_title", "Wash dishes");
+  await page.selectOption("#c_who", "p_ava");
+  await page.locator("#c_times button[data-t='2']").click();
+  await page.locator("#modal .actions .btn.primary").last().click();
+  assert.equal(await page.evaluate(() => state.chores[0].perDay), 2);
+  // ticking: 1/2, then done twice, then a third tap clears it
+  await H.show(page, "chores");
+  const chk = () => page.locator("#view-chores .item", { hasText: "Wash dishes" }).locator(".chk");
+  const bal = () => page.evaluate(() => starBalance("p_ava"));
+  assert.match(await page.locator("#view-chores .item", { hasText: "Wash dishes" }).innerText(), /up to 2× a day/);
+  await chk().click();
+  assert.equal(await chk().innerText(), "1/2");
+  assert.equal(await bal(), 1);
+  assert.equal(await page.locator("#view-chores .item.done", { hasText: "Wash dishes" }).count(), 0, "not finished after one");
+  await chk().click();
+  assert.equal(await chk().innerText(), "✓✓");
+  assert.equal(await bal(), 2, "a star each time");
+  assert.equal(await page.locator("#view-chores .item.done", { hasText: "Wash dishes" }).count(), 1);
+  await chk().click();
+  assert.equal(await chk().innerText(), "");
+  assert.equal(await bal(), 0, "tapping a finished one clears it");
+  // Home shows the same
+  await chk().click();
+  await H.show(page, "dash");
+  assert.equal(await page.locator("#view-dash .crow", { hasText: "Wash dishes" }).locator(".chk").innerText(), "1/2");
+  // tasks and once-a-week chores don't get the option
+  await page.evaluate(() => choreModal(null, "task"));
+  assert.equal(await page.locator("#c_timeswrap").isVisible(), false, "tasks: once only");
+  await page.evaluate(() => closeModal());
+  await page.evaluate(() => choreModal(null, "chore"));
+  await page.locator("#c_freq button[data-f='weekly']").click();
+  assert.equal(await page.locator("#c_timeswrap").isVisible(), false, "once a week: once only");
+  await page.evaluate(() => closeModal());
+  // the import file can set it
+  const r = await page.evaluate((t) => { importChoresText(t); return state.chores.find((c) => c.personId === "p_ben" && /dishwasher/.test(c.title)).perDay; }, readFileSync(new URL("./fixtures/chores.json", import.meta.url), "utf8"));
+  assert.equal(r, 2);
+  await ctx.close();
+});
+
+test("one-time chores: show from their day until done, earn stars once, then drop off", async () => {
+  const { page, ctx } = await hub("phone");
+  await kids(page);
+  await page.evaluate(() => choreModal(null, "chore"));
+  await page.fill("#c_title", "Clean out the garage");
+  await page.selectOption("#c_who", "p_ava");
+  await page.locator("#c_freq button[data-f='once']").click();
+  assert.equal(await page.locator("#c_date").isVisible(), true);
+  assert.equal(await page.locator("#c_timeswrap").isVisible(), false, "one-time chores are done once");
+  assert.equal(await page.inputValue("#c_date"), await page.evaluate(() => todayStr()), "defaults to today");
+  await page.fill("#c_stars", "3");
+  await page.locator("#modal .actions .btn.primary").last().click();
+  const c = await page.evaluate(() => state.chores[0]);
+  assert.equal(c.freq, "once");
+  const D = (n) => page.evaluate((n) => { const d = parseDate(todayStr()); d.setDate(d.getDate() + n); return fmtDate(d); }, n);
+  const due = (n) => page.evaluate(async (ds) => choreDue(state.chores[0], ds), n);
+  assert.equal(await due(await D(-1)), false, "not before its day");
+  assert.equal(await due(await D(0)), true);
+  assert.equal(await due(await D(2)), true, "still there later if nobody did it");
+  // done today: a star payout once, ticked for the rest of today, gone tomorrow
+  await H.show(page, "chores");
+  await page.locator("#view-chores .item", { hasText: "Clean out the garage" }).locator(".chk").click();
+  assert.equal(await page.evaluate(() => starBalance("p_ava")), 3);
+  assert.equal(await page.locator("#view-chores .item.done", { hasText: "Clean out the garage" }).count(), 1);
+  assert.equal(await due(await D(1)), false, "done, so not tomorrow");
+  await page.evaluate(() => { const ds = Object.keys(state.chores[0].done)[0]; const d = parseDate(ds); d.setDate(d.getDate() - 1); state.chores[0].done = { [fmtDate(d)]: true }; save(); render(); });
+  assert.equal(await page.locator("#view-chores .item", { hasText: "Clean out the garage" }).count(), 0, "finished on an earlier day: off the list");
+  assert.equal(await page.evaluate(() => starBalance("p_ava")), 3, "but the stars stay");
+  // a future one shows in the list as not today, labelled with its day
+  await page.evaluate((ds) => { state.chores.push({ id: "f1", title: "Pack for camp", personId: "p_ava", stars: 1, freq: "once", date: ds, days: [0, 1, 2, 3, 4, 5, 6], done: {}, doneBy: {} }); save(); render(); }, await D(3));
+  assert.match(await page.locator("#view-chores .item", { hasText: "Pack for camp" }).innerText(), /not today[\s\S]*One time/);
+  await ctx.close();
+});
+
 test("task list bonus setting is only for parents", async () => {
   const { page, ctx } = await hub("phone");
   await page.evaluate(() => { setPin("2468"); lockParent(); });
@@ -878,6 +956,36 @@ test("photo delete buttons only appear in parent mode", async () => {
   assert.equal(await page.locator(".phdel").count(), 0, "kids shouldn't see delete buttons");
   await page.evaluate(() => { unlockParent(); renderPhotos(); });
   assert.equal(await page.locator(".phdel").count(), 1, "parents should");
+  await ctx.close();
+});
+
+test("slideshow videos play muted; the speaker button turns sound on without ending the slideshow", async () => {
+  const { page, ctx } = await hub("tabletLandscape");
+  await page.evaluate(async () => {
+    // a 2-second test video
+    const cv = document.createElement("canvas"); cv.width = 160; cv.height = 90; const g = cv.getContext("2d");
+    const rec = new MediaRecorder(cv.captureStream(15), { mimeType: "video/webm" }), parts = [];
+    rec.ondataavailable = (e) => parts.push(e.data);
+    let t = 0; const iv = setInterval(() => { g.fillStyle = "hsl(" + (t++ * 20) + ",70%,50%)"; g.fillRect(0, 0, 160, 90); }, 60);
+    rec.start(); await new Promise((r) => setTimeout(r, 2000)); rec.stop(); await new Promise((r) => (rec.onstop = r)); clearInterval(iv);
+    const url = URL.createObjectURL(new Blob(parts, { type: "video/webm" }));
+    mediaCache = [{ type: "video", url }, { type: "video", url }];
+    saverSound = false; document.getElementById("saver").classList.add("show"); slideIdx = 0; showSlide();
+  });
+  const st = () => page.evaluate(() => { const v = document.querySelector("#saver video"), b = document.querySelector("#saver .sndbtn"); return { muted: v.muted, label: b.getAttribute("aria-label"), shown: document.getElementById("saver").classList.contains("show") }; });
+  assert.deepEqual(await st(), { muted: true, label: "Sound on", shown: true }, "starts muted");
+  await page.click("#saver .sndbtn");
+  assert.deepEqual(await st(), { muted: false, label: "Sound off", shown: true }, "sound on, slideshow still running");
+  // the next video keeps the choice (unless the browser insists on muted autoplay, and then the button says so)
+  await page.evaluate(() => showSlide());
+  const next = await st();
+  assert.equal(next.label, next.muted ? "Sound on" : "Sound off");
+  // tapping anywhere else ends the slideshow
+  await page.mouse.click(200, 400);
+  assert.equal(await page.evaluate(() => document.getElementById("saver").classList.contains("show")), false);
+  // a new slideshow starts muted again
+  await page.evaluate(() => { fetchDriveMedia = () => Promise.resolve([]); startSaver(); });
+  assert.equal(await page.evaluate(() => saverSound), false);
   await ctx.close();
 });
 
