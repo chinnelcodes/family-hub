@@ -237,3 +237,17 @@ test("calendar picker text in Settings is the same size as the rest (not oversiz
   for (const ratio of r) assert.ok(ratio <= 1.05, `a dropdown in Settings is ${Math.round(ratio * 100)}% of normal text size`);
   await ctx.close();
 });
+
+test("Photos header: icons only on a phone held upright, icons and words on a tablet", async () => {
+  for (const [size, words] of [["phone", false], ["tabletLandscape", true]]) {
+    const { page, ctx } = await hub(size);
+    await page.evaluate(() => { state.settings.sync = { gasUrl: "https://script.google.com/macros/s/x/exec", passphrase: "p" }; mediaReady = () => true; switchView("photos"); });
+    const r = await page.evaluate(() => [...document.querySelectorAll("#view-photos .sec-head .phb")].map((b) => ({ label: b.getAttribute("aria-label"), words: getComputedStyle(b.querySelector(".phl")).display !== "none", icon: !!b.querySelector("svg") })));
+    assert.equal(r.length, 4, "Grid, Theater, Add and Slideshow");
+    for (const b of r) {
+      assert.ok(b.icon && b.label, "each has an icon and a name for screen readers");
+      assert.equal(b.words, words, `${size}: ${b.label} words ${words ? "shown" : "hidden"}`);
+    }
+    await ctx.close();
+  }
+});
