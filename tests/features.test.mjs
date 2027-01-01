@@ -662,6 +662,50 @@ test("one-time chores: show from their day until done, earn stars once, then dro
   await ctx.close();
 });
 
+test("up for grabs: a weekly chore can be done a set number of times, any days; daily ones work too", async () => {
+  const { page, ctx } = await hub("phone");
+  await kids(page);
+  // set up in the editor: Anyone, once a week ×3
+  await page.evaluate(() => choreModal(null, "chore"));
+  await page.fill("#c_title", "Vacuum the stairs");
+  await page.selectOption("#c_who", "open");
+  await page.locator("#c_freq button[data-f='weekly']").click();
+  assert.equal(await page.locator("#c_perweek").isVisible(), true);
+  assert.equal(await page.locator("#c_timeswrap").isVisible(), false);
+  await page.selectOption("#c_perweek", "3");
+  await page.locator("#modal .actions .btn.primary").last().click();
+  assert.equal(await page.evaluate(() => state.chores[0].perWeek), 3);
+  // claims on different days of the same week (Wed Sep 30 is the test's today)
+  const claim = async (ds, who) => {
+    await page.evaluate((ds) => claimOpenChore(state.chores[0].id, ds), ds);
+    await page.waitForFunction((who) => { const b = document.querySelector('#claim_ppl [data-p="' + who + '"]'); return b && b.onclick; }, who);   // wired just after it opens
+    await page.evaluate((who) => document.querySelector('#claim_ppl [data-p="' + who + '"]').click(), who);
+  };
+  await claim("2026-09-27", "p_ava");   // Sunday
+  await claim("2026-09-29", "p_ben");   // Tuesday
+  await H.show(page, "chores");
+  const row = () => page.locator("#view-chores .item", { hasText: "Vacuum the stairs" });
+  assert.match(await row().innerText(), /3× a week, any days · 2\/3 this week/);
+  assert.equal(await page.locator("#view-chores .item.done", { hasText: "Vacuum the stairs" }).count(), 0, "still open today");
+  await claim("2026-09-30", "p_cal");
+  assert.match(await row().innerText(), /3\/3 this week/);
+  assert.equal(await page.locator("#view-chores .item.done", { hasText: "Vacuum the stairs" }).count(), 1);
+  assert.deepEqual(await page.evaluate(() => ["p_ava", "p_ben", "p_cal"].map((p) => starBalance(p))), [1, 1, 1], "each claim earns its stars");
+  // a fourth claim this week isn't allowed; next week opens again
+  await page.evaluate(() => claimOpenChore(state.chores[0].id, "2026-10-01"));
+  assert.match(await page.locator("#modal").innerText(), /done 3 times this week already/);
+  await page.evaluate(() => closeModal());
+  assert.equal(await page.evaluate(() => choreDoneKey(state.chores[0], "2026-10-04", true)), null, "Sunday starts fresh");
+  // a kid's own weekly chore works the same way
+  await page.evaluate(() => { state.chores.push({ id: "pw", title: "Practice violin", personId: "p_ava", stars: 1, freq: "weekly", perWeek: 2, days: [0, 1, 2, 3, 4, 5, 6], done: {}, doneBy: {} }); });
+  await page.evaluate(() => { toggleChore("pw", "2026-09-28"); toggleChore("pw", "2026-09-30"); toggleChore("pw", "2026-10-01"); });
+  assert.deepEqual(await page.evaluate(() => Object.keys(state.chores.find((c) => c.id === "pw").done).sort()), ["2026-09-28", "2026-09-30"], "at most twice that week");
+  // and up-for-grabs chores can still be every day
+  await page.evaluate(() => { state.chores.push({ id: "od", title: "Feed the fish", personId: "open", stars: 1, freq: "daily", days: [0, 1, 2, 3, 4, 5, 6], done: {}, doneBy: {} }); save(); render(); });
+  assert.match(await page.locator("#view-chores .item", { hasText: "Feed the fish" }).innerText(), /Every day/);
+  await ctx.close();
+});
+
 test("task list bonus setting is only for parents", async () => {
   const { page, ctx } = await hub("phone");
   await page.evaluate(() => { setPin("2468"); lockParent(); });
