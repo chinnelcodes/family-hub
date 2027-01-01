@@ -248,6 +248,29 @@ test("Photos header: icons only on a phone held upright, icons and words on a ta
       assert.ok(b.icon && b.label, "each has an icon and a name for screen readers");
       assert.equal(b.words, words, `${size}: ${b.label} words ${words ? "shown" : "hidden"}`);
     }
+    if (!words) {
+      const sq = await page.evaluate(() => [...document.querySelectorAll("#view-photos .sec-head .btn.phb")].map((b) => { const r = b.getBoundingClientRect(); return [b.getAttribute("aria-label"), Math.round(r.width), Math.round(r.height)]; }));
+      for (const [label, w, h] of sq) assert.equal(w, h, `${label} should be square (${w}×${h})`);
+    }
+    await ctx.close();
+  }
+});
+
+test("Parent mode button: just a lock on a phone held upright (🔒, then 🔓 once unlocked), words on a tablet", async () => {
+  for (const [size, words] of [["phone", false], ["tabletLandscape", true]]) {
+    const { page, ctx } = await hub(size);
+    await page.evaluate(() => { state.settings.sync = { gasUrl: "https://script.google.com/macros/s/x/exec", passphrase: "p" }; mediaReady = () => true; setPin("2468"); lockParent(); });
+    for (const v of ["chores", "meals", "photos"]) {
+      for (const unlocked of [false, true]) {
+        await page.evaluate(({ v, unlocked }) => { if (unlocked) unlockParent(); else lockParent(); switchView(v); }, { v, unlocked });
+        const b = await page.evaluate((v) => { const x = document.querySelector("#view-" + v + " .pmb"); if (!x) return null; const r = x.getBoundingClientRect(); return { text: x.innerText.trim(), w: Math.round(r.width), h: Math.round(r.height), label: x.getAttribute("aria-label") }; }, v);
+        if (!b) continue;   // not every tab has one
+        assert.ok(b.text.startsWith(unlocked ? "🔓" : "🔒"), `${size} ${v}: ${unlocked ? "unlocked" : "locked"} icon (${b.text})`);
+        assert.ok(b.label, "has a name for screen readers");
+        if (words) assert.match(b.text, /Parent mode/);
+        else { assert.equal(b.text, unlocked ? "🔓" : "🔒", `${size} ${v}: just the icon`); assert.equal(b.w, b.h, `${size} ${v}: square (${b.w}×${b.h})`); }
+      }
+    }
     await ctx.close();
   }
 });

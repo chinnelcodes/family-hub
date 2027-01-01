@@ -230,7 +230,8 @@
   .kidcard .empty-mini{color:var(--dim);font-size:.85rem;padding:8px 0}
 
   .phb{display:inline-flex;align-items:center;gap:6px}.phb svg{width:18px;height:18px;flex:0 0 auto}
-  @media (max-width:500px) and (orientation:portrait){.phb .phl{display:none}.phb{padding-left:11px;padding-right:11px}}
+  @media (max-width:500px) and (orientation:portrait){.phb .phl{display:none}.phb{padding-left:11px;padding-right:11px}
+    .btn.phb{width:42px;height:42px;padding:0;justify-content:center;flex:0 0 auto}.btn.pmb{font-size:1.15rem}}   /* square, the same height as the Grid/Theater switch */
   .sec-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:4px 2px 10px}
   .sec-head h2{margin:0;font-size:1.2rem}
   .ic{display:inline-flex;align-items:center;color:var(--accent)}
@@ -4095,9 +4096,10 @@ function setPinModal(){
 }
 function parentToggleBtn(){
   if(!hasPin())return null;
-  var b=el("button","btn sm");
-  if(parentUnlocked){b.className="btn sm good";b.textContent="🔓 Parent mode on";b.onclick=function(){lockParent();render();};}
-  else{b.textContent="🔒 Parent mode";b.onclick=function(){parentGate(function(){render();});};}
+  // phones held upright show just the lock (🔒 locked, 🔓 unlocked); wider screens add the words
+  var b=el("button","btn sm phb pmb");
+  if(parentUnlocked){b.className="btn sm good phb pmb";b.innerHTML='<span aria-hidden="true">🔓</span><span class="phl">Parent mode on</span>';b.title="Parent mode on. Tap to lock";b.setAttribute("aria-label","Parent mode on. Tap to lock");b.onclick=function(){lockParent();render();};}
+  else{b.innerHTML='<span aria-hidden="true">🔒</span><span class="phl">Parent mode</span>';b.title="Parent mode";b.setAttribute("aria-label","Parent mode");b.onclick=function(){parentGate(function(){render();});};}
   return b;
 }
 function parentGate(fn){
