@@ -614,9 +614,9 @@ test("chores can be done up to twice a day, earning stars each time", async () =
   await chk().click();
   await H.show(page, "dash");
   assert.equal(await page.locator("#view-dash .crow", { hasText: "Wash dishes" }).locator(".chk").innerText(), "1/2");
-  // tasks and once-a-week chores don't get the option
+  // tasks get the option too; once-a-week chores don't
   await page.evaluate(() => choreModal(null, "task"));
-  assert.equal(await page.locator("#c_timeswrap").isVisible(), false, "tasks: once only");
+  assert.equal(await page.locator("#c_timeswrap").isVisible(), true, "tasks can repeat in a day too");
   await page.evaluate(() => closeModal());
   await page.evaluate(() => choreModal(null, "chore"));
   await page.selectOption("#c_freq", "weekly");
@@ -765,6 +765,55 @@ test("repeats: day chips show short names on a tablet", async () => {
   await page.evaluate(() => choreModal(null, "chore"));
   await page.selectOption("#c_freq", "days");
   assert.equal(await page.evaluate(() => [...document.querySelectorAll("#c_days .dchip")].map((b) => b.innerText.trim()).join(" ")), "Sun Mon Tue Wed Thu Fri Sat");
+  await ctx.close();
+});
+
+test("up to 3 times a day: for a kid's chore, a task, and an up-for-grabs chore claimed by different kids", async () => {
+  const { page, ctx } = await hub("phone");
+  await kids(page);
+  const ts = await page.evaluate(() => todayStr());
+  // a kid's own chore, 3 times a day
+  await page.evaluate(() => choreModal(null, "chore"));
+  await page.waitForFunction(() => document.querySelector("#c_times button[data-t='3']"));
+  await page.fill("#c_title", "Dishes");
+  await page.selectOption("#c_who", "p_ava");
+  await page.locator("#c_times button[data-t='3']").click();
+  await page.locator("#modal .actions .btn.primary").last().click();
+  assert.equal(await page.evaluate(() => state.chores[0].perDay), 3);
+  await H.show(page, "chores");
+  const chk = () => page.locator("#view-chores .item", { hasText: "Dishes" }).locator(".chk");
+  for (const want of ["1/3", "2/3", "✓✓✓"]) { await chk().click(); assert.equal(await chk().innerText(), want); }
+  assert.equal(await page.evaluate(() => starBalance("p_ava")), 3, "a star each time");
+  await chk().click();
+  assert.equal(await page.evaluate(() => starBalance("p_ava")), 0, "a fourth tap clears it");
+  // a task done 3 times a day only counts for the task bonus once all 3 are done
+  await page.evaluate((ts) => { state.chores.push({ id: "t3", title: "Brush teeth", personId: "p_ben", stars: 0, perDay: 3, freq: "daily", days: [0, 1, 2, 3, 4, 5, 6], done: {}, doneBy: {} }); }, ts);
+  const benBal = () => page.evaluate(() => starBalance("p_ben"));
+  await page.evaluate((ts) => { toggleChore("t3", ts); toggleChore("t3", ts); }, ts);
+  assert.equal(await benBal(), 0, "2 of 3: no bonus yet");
+  await page.evaluate((ts) => toggleChore("t3", ts), ts);
+  assert.equal(await benBal(), 1, "all 3 done: task bonus");
+  // up for grabs, 3 times a day, claimed by different kids
+  await page.evaluate(() => { state.chores.push({ id: "o3", title: "Empty the dishwasher", personId: "open", stars: 1, perDay: 3, freq: "daily", days: [0, 1, 2, 3, 4, 5, 6], done: {}, doneBy: {} }); save(); render(); });
+  const claim = async (who) => {
+    await page.evaluate((ts) => claimOpenChore("o3", ts), ts);
+    await page.waitForFunction((who) => { const b = document.querySelector('#claim_ppl [data-p="' + who + '"]'); return b && b.onclick; }, who);
+    await page.evaluate((who) => document.querySelector('#claim_ppl [data-p="' + who + '"]').click(), who);
+  };
+  await claim("p_ava"); await claim("p_cal");
+  const row = () => page.locator("#view-chores .item", { hasText: "Empty the dishwasher" });
+  assert.match(await row().innerText(), /Ava Smith, Cal/);
+  assert.equal(await row().locator(".chk").innerText(), "2/3");
+  assert.equal(await page.locator("#view-chores .item.done", { hasText: "Empty the dishwasher" }).count(), 0);
+  await claim("p_ava");
+  assert.equal(await page.locator("#view-chores .item.done", { hasText: "Empty the dishwasher" }).count(), 1);
+  assert.deepEqual(await page.evaluate(() => [starBalance("p_ava"), starBalance("p_cal")]), [2, 1], "each claim earns its stars");
+  // a fourth tap offers to undo the last claim
+  await page.evaluate((ts) => claimOpenChore("o3", ts), ts);
+  assert.match(await page.locator("#modal").innerText(), /done 3 times today/);
+  await page.locator("#modal .actions .btn.primary").last().click();
+  assert.deepEqual(await page.evaluate((ts) => claimsOn(state.chores.find((c) => c.id === "o3"), ts), ts), ["p_ava", "p_cal"]);
+  assert.equal(await page.evaluate(() => starBalance("p_ava")), 1);
   await ctx.close();
 });
 
