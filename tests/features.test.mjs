@@ -1185,6 +1185,27 @@ test("videos added without a thumbnail get one in the background, for every devi
   await ctx.close();
 });
 
+test("updates: the hub notices a newer version and reloads (or offers a button if something's open)", async () => {
+  const { page, ctx } = await hub("phone");
+  let build = "b2";
+  await page.route(/index\.html\?fresh=/, (r) => r.fulfill({ contentType: "text/html", body: '<meta name="fh-build" content="' + build + '">' }));
+  // something is open: offer a button instead of reloading under the user
+  await page.evaluate(() => { window.__fhUpdateTest = true; FH_BUILD = "b1"; updLast = 0; recipeImportModal(); });
+  assert.equal(await page.evaluate(() => checkForUpdate()), true);
+  assert.equal(await page.locator("#upd_btn").count(), 1);
+  // nothing open: reloads straight away
+  await page.evaluate(() => { closeModal(); updLast = 0; });
+  const reloaded = page.waitForEvent("framenavigated", { timeout: 5000 }).then(() => true).catch(() => false);
+  await page.evaluate(() => checkForUpdate());
+  assert.equal(await reloaded, true, "reloaded to get the new version");
+  // same version, or the local copy: nothing happens
+  await page.waitForFunction(() => typeof checkForUpdate === "function");
+  build = "b1";
+  assert.equal(await page.evaluate(() => { window.__fhUpdateTest = true; FH_BUILD = "b1"; updLast = 0; return checkForUpdate(); }), false);
+  assert.equal(await page.evaluate(() => { FH_BUILD = "dev"; updLast = 0; return checkForUpdate(); }), false, "a copy without a build tag never checks");
+  await ctx.close();
+});
+
 // ---------------- Phone swipe navigation ----------------
 async function swipe(page, selector, dx) {
   await page.evaluate(({ selector, dx }) => {
