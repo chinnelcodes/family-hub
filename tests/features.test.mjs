@@ -604,7 +604,7 @@ test("chores can be done up to twice a day, earning stars each time", async () =
   assert.equal(await bal(), 1);
   assert.equal(await page.locator("#view-chores .item.done", { hasText: "Wash dishes" }).count(), 0, "not finished after one");
   await chk().click();
-  assert.equal(await chk().innerText(), "✓✓");
+  assert.equal(await chk().innerText(), "2/2");
   assert.equal(await bal(), 2, "a star each time");
   assert.equal(await page.locator("#view-chores .item.done", { hasText: "Wash dishes" }).count(), 1);
   await chk().click();
@@ -782,7 +782,7 @@ test("up to 3 times a day: for a kid's chore, a task, and an up-for-grabs chore 
   assert.equal(await page.evaluate(() => state.chores[0].perDay), 3);
   await H.show(page, "chores");
   const chk = () => page.locator("#view-chores .item", { hasText: "Dishes" }).locator(".chk");
-  for (const want of ["1/3", "2/3", "✓✓✓"]) { await chk().click(); assert.equal(await chk().innerText(), want); }
+  for (const want of ["1/3", "2/3", "3/3"]) { await chk().click(); assert.equal(await chk().innerText(), want); }
   assert.equal(await page.evaluate(() => starBalance("p_ava")), 3, "a star each time");
   await chk().click();
   assert.equal(await page.evaluate(() => starBalance("p_ava")), 0, "a fourth tap clears it");
